@@ -1,26 +1,105 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/*
+ * BrawlIQ brand theme tokens (Story 1.2).
+ * Tailwind v4 is CSS-first — tokens live here in @theme, NOT in a tailwind.config.ts.
+ * - @theme        → static tokens (brand, fonts, type scale, functional, prediction)
+ * - @theme inline → theme-switching surface/text tokens that resolve a var() swapped by mode
+ * Source: epics.md#UX-DR1..DR9, ux-design-specification/visual-design-foundation.md
+ */
+
+/* Class-based dark variant so `dark:` utilities follow next-themes, not the OS. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  /* --- Brand palette (static, identical in both modes) [UX-DR1] --- */
+  --color-brand-gold: #c8962e;
+  --color-brand-gold-soft: #d9ad4f;
+  --color-brand-gold-deep: #a07820;
+  --color-brand-ink: #0f0d0a;
+  --color-paper: #f7f2e6;
+
+  /* --- Functional colors (used sparingly) [UX-DR5] --- */
+  --color-success: #4c7a4c; /* muted forest */
+  --color-warning: var(--color-brand-gold-deep);
+  --color-danger: #a04a2e; /* desaturated rust — never gambling red */
+  --color-info: #4a6178; /* slate */
+
+  /* --- Prediction palette [UX-DR4] — NO red, NO green, ever --- */
+  --color-prediction-favored: var(--color-brand-gold);
+  --color-prediction-other: #8c857b; /* warm neutral grey (inferred; confirm w/ design) */
+  --color-prediction-confidence: rgba(217, 173, 79, 0.3); /* gold-soft @ 30% */
+  --color-prediction-uncertain: #5a6b7a; /* warm slate (inferred; confirm w/ design) */
+
+  /* --- Fonts (next/font CSS variables from app/layout.tsx) --- */
+  --font-display: var(--font-newsreader), ui-serif, Georgia, serif;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  /* --- Type scale (modular 1.25) [visual-design-foundation.md#Type scale] --- */
+  --text-display: 56px;
+  --text-display--line-height: 72px;
+  --text-h1: 40px;
+  --text-h1--line-height: 56px;
+  --text-h2: 28px;
+  --text-h2--line-height: 36px;
+  --text-h3: 22px;
+  --text-h3--line-height: 28px;
+  --text-body-lg: 18px;
+  --text-body-lg--line-height: 28px;
+  --text-body: 16px;
+  --text-body--line-height: 24px;
+  --text-body-sm: 14px;
+  --text-body-sm--line-height: 20px;
+  --text-stat: 14px;
+  --text-stat--line-height: 18px;
+  --text-stat-hero: 32px;
+  --text-stat-hero--line-height: 36px;
+  --text-mono: 14px;
+  --text-mono--line-height: 20px;
 }
 
+/*
+ * Theme-switching surface/text tokens.
+ * `inline` emits var(--bg) into the utility so it follows the active mode at runtime.
+ * Generates bg-bg, bg-surface, bg-surface-2, text-text, text-text-muted, border-border.
+ */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-text: var(--text);
+  --color-text-muted: var(--text-muted);
+  --color-border: var(--border);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* Dark is the default brand mode [UX-DR2]. Applied to :root and .dark. */
+:root,
+.dark {
+  color-scheme: dark;
+  --bg: #0b0a08;
+  --surface: #15130f;
+  --surface-2: #1f1c16;
+  --text: #f4f1ea;
+  --text-muted: #a8a29b;
+  --border: #2a2620;
+}
+
+/* Light mode is offered, not default [UX-DR3]. */
+.light {
+  color-scheme: light;
+  --bg: #faf6ec;
+  --surface: #ffffff;
+  --surface-2: #ffffff;
+  --text: #0f0d0a;
+  --text-muted: #5a554d;
+  --border: #e2dccd; /* not specified in UX-DR3; derived warm grey — confirm w/ design */
+}
+
+/* Visible 2px gold focus ring on all focusable elements [visual-design-foundation.md#Accessibility]. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-brand-gold);
+    outline-offset: 2px;
   }
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
 }

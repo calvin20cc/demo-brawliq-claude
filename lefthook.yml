@@ -1,0 +1,26 @@
+# Pre-commit hooks for the BrawlIQ redesign repo.
+# Installed via `npm run prepare` (which runs `lefthook install`).
+# Configured in Story 1.1.
+
+# Jobs run sequentially (parallel: false) because the lint and format jobs both
+# write and re-stage the same .ts/.tsx files — running them concurrently races.
+pre-commit:
+  parallel: false
+  jobs:
+    - name: lint
+      glob: "*.{ts,tsx,js,jsx,mjs,cjs}"
+      exclude:
+        - "_bmad-output/**"
+        - "_bmad/**"
+        - ".claude/**"
+      run: npx eslint --fix --max-warnings=0 {staged_files}
+      stage_fixed: true
+
+    - name: format
+      glob: "*.{ts,tsx,js,jsx,mjs,cjs,json,md,css,yml,yaml}"
+      exclude:
+        - "_bmad-output/**"
+        - "_bmad/**"
+        - ".claude/**"
+      run: npx prettier --write {staged_files}
+      stage_fixed: true
