@@ -35,6 +35,14 @@ A short, hand-wavy summary of the conventions enforced by lint + format. Read th
 - **API responses:** unwrapped success responses (no `{ data: ... }` envelope). Errors follow RFC 7807 problem-details.
 - **Component layering:** `app/components/ui/` (shadcn primitives) → `app/components/atomic/` (BrawlIQ atoms) → `app/components/composite/` → `app/components/templates/`. Sub-components used by only one feature live next to their parent.
 
+## Environment & Secrets
+
+- **Local env lives in `.env.local`** (gitignored). Copy `.env.example` (the committed shape) and fill in real values. Never commit real secrets; `.env.example` holds placeholders only.
+- **Supabase API keys:** use the new **publishable** (`sb_publishable_…`, client-safe) and **secret** (`sb_secret_…`, server-only) keys — not the legacy `anon`/`service_role` keys.
+  - Client-safe values are prefixed `NEXT_PUBLIC_` (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) and may be read in browser code.
+  - `SUPABASE_SECRET_KEY` and `DATABASE_URL` are **server-only**. A module that reads either MUST `import "server-only"` at the top so a `"use client"` import fails the build. The secret key bypasses Row-Level Security and must never reach the browser bundle or anything reachable from it.
+- The Drizzle client (`app/lib/db/client.ts`) follows this rule and is the reference example.
+
 ## Pre-commit Hooks
 
 `lefthook.yml` configures these hooks on `git commit`:

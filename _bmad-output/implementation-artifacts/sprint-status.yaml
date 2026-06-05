@@ -1,0 +1,228 @@
+# generated: 2026-06-03
+# last_updated: 2026-06-03
+# project: demo-brawliq-claude
+# project_key: NOKEY
+# tracking_system: file-system
+# story_location: {project-root}/_bmad-output/implementation-artifacts
+
+# STATUS DEFINITIONS:
+# ==================
+# Epic Status:
+#   - backlog: Epic not yet started
+#   - in-progress: Epic actively being worked on
+#   - done: All stories in epic completed
+#
+# Epic Status Transitions:
+#   - backlog → in-progress: Automatically when first story is created (via create-story)
+#   - in-progress → done: Manually when all stories reach 'done' status
+#
+# Story Status:
+#   - backlog: Story only exists in epic file
+#   - ready-for-dev: Story file created in stories folder
+#   - in-progress: Developer actively working on implementation
+#   - review: Ready for code review (via Dev's code-review workflow)
+#   - done: Story completed
+#
+# Retrospective Status:
+#   - optional: Can be completed but not required
+#   - done: Retrospective has been completed
+#
+# WORKFLOW NOTES:
+# ===============
+# - Epic transitions to 'in-progress' automatically when first story is created
+# - Stories can be worked in parallel if team capacity allows
+# - Developer typically creates next story after previous one is 'done' to incorporate learnings
+# - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
+
+generated: 2026-06-03
+last_updated: 2026-06-04
+# 2026-06-03: story 1-1 moved review → done after code review (10 patches applied, 3 deferred)
+# 2026-06-03: story 1-2 created (backlog → ready-for-dev)
+# 2026-06-03: story 1-2 implemented (ready-for-dev → in-progress → review)
+# 2026-06-04: story 1-2 merged to main via PR #1 (review → done)
+# 2026-06-04: story 1-3 created (backlog → ready-for-dev)
+# 2026-06-04: story 1-3 dev started (ready-for-dev → in-progress)
+# 2026-06-04: story 1-3 implemented (in-progress → review); live select 1 verified
+# 2026-06-04: story 1-3 code review (review → done); 3 patches applied, 2 deferred, 9 dismissed; gate green (38 tests)
+project: demo-brawliq-claude
+project_key: NOKEY
+tracking_system: file-system
+story_location: "{project-root}/_bmad-output/implementation-artifacts"
+
+development_status:
+  # ============================================================
+  # MVP EPICS
+  # ============================================================
+
+  # Epic 1: Live Fighter Pages with Real Data
+  epic-1: in-progress
+  1-1-configure-project-tooling: done
+  1-2-establish-brand-theme-tokens: done
+  1-3-set-up-supabase-project-and-database-connection: done
+  1-4-create-initial-database-schema: backlog
+  1-5-build-foundational-stat-display-components: backlog
+  1-6-build-python-ingest-worker-foundation: backlog
+  1-7-implement-ufcstats-ingest-source: backlog
+  1-8-schedule-daily-ingest-and-wire-observability: backlog
+  1-9-wire-api-revalidate-with-hmac-verification: backlog
+  1-10-build-fighter-page-route-and-template: backlog
+  1-11-build-fighter-directory-and-browse-filtering: backlog
+  1-12-build-searchcommandmenu-for-fighters: backlog
+  1-13-build-topnav-component: backlog
+  1-14-generate-sitemap-and-robots-txt: backlog
+  1-15-no-gambling-dependency-audit-lighthouse-ci-gates-first-deployment: backlog
+  epic-1-retrospective: optional
+
+  # Epic 2: Event & Fight Pages
+  epic-2: backlog
+  2-1-build-eventcard-and-fightcard-components: backlog
+  2-2-build-event-directory-route: backlog
+  2-3-build-event-page: backlog
+  2-4-build-fight-page-matchup-view: backlog
+  2-5-expand-search-to-include-events-and-fights: backlog
+  2-6-extend-sitemap-to-cover-events-fights-and-weight-classes: backlog
+  epic-2-retrospective: optional
+
+  # Epic 3: Fighter Comparison
+  epic-3: backlog
+  3-1-implement-situational-stat-queries-in-the-data-layer: backlog
+  3-2-build-perroundtimeline-and-situationalsplits-components: backlog
+  3-3-build-comparisonview-component-and-template: backlog
+  3-4-build-compare-route-with-public-shareable-urls: backlog
+  3-5-build-shareablelinkcopy-component: backlog
+  3-6-add-cross-link-entry-points-from-fighter-pages: backlog
+  3-7-wire-situationalsplits-to-real-data-on-comparison-pages: backlog
+  epic-3-retrospective: optional
+
+  # Epic 4: ML Predictions & Trust Layer
+  epic-4: backlog
+  4-1-scaffold-python-fastapi-ml-service: backlog
+  4-2-create-predictions-and-prediction-outcomes-tables: backlog
+  4-3-a-build-training-dataset-pipeline-and-feature-engineering-module: backlog
+  4-3-b-train-prediction-model-and-enforce-launch-gate: backlog
+  4-3-c-implement-per-bucket-calibration-tracking-and-adjustment: backlog
+  4-3-d-implement-inference-module-and-service-startup-loading: backlog
+  4-4-implement-v1-predict-and-v1-calibration-endpoints: backlog
+  4-5-implement-webhook-listener-for-new-fight-events: backlog
+  4-6-build-predictionbar-predictionwhy-calibrationline-noconfidentpick-probabilitybadge: backlog
+  4-7-integrate-predictions-into-fighthero-on-fight-pages: backlog
+  4-8-integrate-inline-predictions-into-fightcard-on-event-pages: backlog
+  4-9-implement-post-fight-result-revealed-view: backlog
+  4-10-graceful-degradation-when-ml-service-is-unavailable: backlog
+  epic-4-retrospective: optional
+
+  # Epic 5: User Accounts, Follows & Account Self-Service
+  epic-5: backlog
+  5-1-configure-supabase-auth-with-google-oauth-provider: backlog
+  5-2-implement-sign-in-sign-out-flow-and-middleware: backlog
+  5-3-create-users-follows-tables-rls-policies: backlog
+  5-4-build-followbutton-follow-unfollow-server-actions: backlog
+  5-5-build-homeviewtemplate-and-home-route: backlog
+  5-6-build-bottomtabbar-for-mobile-navigation: backlog
+  5-7-build-cookieconsent-analytics-initialization-gating: backlog
+  5-8-implement-account-data-export: backlog
+  5-9-implement-account-delete-with-30-day-anonymization: backlog
+  5-10-build-privacy-and-terms-static-pages-funnel-tracking: backlog
+  epic-5-retrospective: optional
+
+  # Epic 6: Admin Operations & Audit Log
+  epic-6: backlog
+  6-1-admin-role-assignment-middleware-gating: backlog
+  6-2-build-admin-ingest-dashboard-with-adminjobstatus: backlog
+  6-3-implement-manual-re-run-selective-cache-purge-actions: backlog
+  6-4-wire-sentry-slack-alerting: backlog
+  6-5-build-admin-audit-log-viewer: backlog
+  6-6-author-operational-runbook-documentation: backlog
+  epic-6-retrospective: optional
+
+  # ============================================================
+  # GROWTH EPICS (post-MVP) — story sketches, not yet AC-complete
+  # ============================================================
+
+  # Epic G1: Additional Ingest Sources
+  epic-g1: backlog
+  g1-1-implement-bellator-source-class-behind-the-ingestsource-abstraction: backlog
+  g1-2-implement-pfl-source-class: backlog
+  g1-3-implement-one-source-class: backlog
+  g1-4-implement-tapology-supplement-source: backlog
+  g1-5-cross-source-disambiguation-same-fighter-across-orgs: backlog
+  epic-g1-retrospective: optional
+
+  # Epic G2: Advanced Analytics & Situational Splits
+  epic-g2: backlog
+  g2-1-cohort-comparison-view: backlog
+  g2-2-time-series-performance-trends-per-fighter: backlog
+  g2-3-era-splits: backlog
+  g2-4-multi-dimensional-filter-combinations: backlog
+  epic-g2-retrospective: optional
+
+  # Epic G3: Custom Visualization Builder
+  epic-g3: backlog
+  g3-1-build-customvizcanvas-with-visx: backlog
+  g3-2-saved-view-storage: backlog
+  g3-3-save-load-rename-custom-views: backlog
+  g3-4-public-read-only-shareable-url-for-saved-views: backlog
+  g3-5-contextual-entry-from-comparison-view: backlog
+  epic-g3-retrospective: optional
+
+  # Epic G4: AI-Native Exploration
+  epic-g4: backlog
+  g4-1-build-askbrawliq-contextual-input-component: backlog
+  g4-2-grounded-retrieval-layer-over-canonical-db: backlog
+  g4-3-llm-provider-integration-provenance-pill-rendering: backlog
+  g4-4-build-narrativeexplainer-with-grounded-explanations: backlog
+  g4-5-user-feedback-flagging-on-generated-content: backlog
+  epic-g4-retrospective: optional
+
+  # Epic G5: Premium Tier
+  epic-g5: backlog
+  g5-1-stripe-checkout-integration-with-subscription-plans: backlog
+  g5-2-stripe-events-table-for-idempotent-webhook-handling: backlog
+  g5-3-premium-gating-in-queries-components: backlog
+  g5-4-subscription-management-ui: backlog
+  epic-g5-retrospective: optional
+
+  # Epic G6: Personalization & Digests
+  epic-g6: backlog
+  g6-1-fight-week-digest-email-template-scheduling: backlog
+  g6-2-transactional-email-provider-integration: backlog
+  g6-3-recommended-fights-based-on-follow-graph: backlog
+  g6-4-enhanced-home-view-sections: backlog
+  epic-g6-retrospective: optional
+
+  # Epic G7: Live In-Fight Data
+  epic-g7: backlog
+  g7-1-real-time-data-feed-integration: backlog
+  g7-2-websocket-sse-channel-for-live-updates: backlog
+  g7-3-live-update-components-for-fight-pages: backlog
+  g7-4-architectural-decisions-for-real-time-scaling: backlog
+  epic-g7-retrospective: optional
+
+  # ============================================================
+  # VISION EPICS (longer-term) — story sketches
+  # ============================================================
+
+  # Epic V1: Computer-Vision Video Ingest Pipeline
+  epic-v1: backlog
+  v1-1-video-processing-pipeline-architecture: backlog
+  v1-2-ml-model-training-infrastructure-for-cv: backlog
+  v1-3-cv-derived-stat-extraction-implementation: backlog
+  v1-4-hybrid-pipeline-with-human-in-the-loop-qa: backlog
+  v1-5-provenance-tagging-in-db: backlog
+  epic-v1-retrospective: optional
+
+  # Epic V2: League Expansion via CV
+  epic-v2: backlog
+  v2-1-onboard-first-non-ufc-league: backlog
+  v2-2-multi-league-navigation-and-discovery: backlog
+  v2-3-cross-league-fighter-matching-and-disambiguation: backlog
+  epic-v2-retrospective: optional
+
+  # Epic V3: Public API
+  epic-v3: backlog
+  v3-1-public-api-design-openapi-spec: backlog
+  v3-2-api-key-issuance-and-management: backlog
+  v3-3-rate-limiting-per-key: backlog
+  v3-4-developer-documentation-and-sandbox: backlog
+  v3-5-api-versioning-strategy-and-deprecation-policy: backlog
+  epic-v3-retrospective: optional
