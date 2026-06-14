@@ -1,0 +1,55 @@
+name: Daily Ingest
+
+# Scheduled UFCStats ingest (Story 1.8). Runs the standalone uv worker in
+# packages/ingest directly on the runner — no Docker image build is needed for a
+# cron. GitHub-hosted runners use datacenter IPs, so ufcstats.com serves its
+# anti-bot proof-of-work interstitial; the worker solves it transparently
+# (Story 1.7, ingest/sources/_challenge.py).
+#
+# One-time setup before enabling: add repository secrets SUPABASE_URL,
+# SUPABASE_SECRET_KEY (the sb_secret_… key — NOT a legacy service_role key), and
+# SENTRY_DSN, and create the private `raw-scrapes` Storage bucket.
+
+on:
+  schedule:
+    - cron: "0 9 * * *" # 09:00 UTC daily (FR2: results land within 24h)
+  workflow_dispatch: {} # manual runs / first backfill testing
+
+permissions:
+  contents: read
+
+concurrency:
+  # Never overlap two ingest runs; let an in-flight run finish rather than
+  # cancelling it across days.
+  group: cron-ingest-daily
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    name: UFCStats daily ingest
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: packages/ingest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up uv (Python 3.12)
+        uses: astral-sh/setup-uv@v3
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install runtime dependencies
+        run: uv sync # runtime only — dev extras (ruff/mypy/…) are not needed here
+
+      - name: Run ingest (rolling 7-day window)
+        run: uv run python -m ingest.run --source ufcstats --since-days 7
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          BRAWLIQ_ENV: production
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}

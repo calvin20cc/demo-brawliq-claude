@@ -1,0 +1,200 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+// Convention columns (AC#3) spread into every table so id/timestamps stay consistent.
+// `defaultRandom()` emits `gen_random_uuid()` (UUID v4); native `uuidv7()` is Postgres 18+
+// only, which Supabase does not yet run, so v4 satisfies the "v7 if supported, else v4" rule.
+// `updated_at` is kept current by the `set_updated_at()` trigger (see the trigger migration),
+// not an app-level hook, because the Python ingest worker writes outside Drizzle.
+//
+// IMPORTANT: triggers (set_updated_at, and the audit_log append-only exception that
+// drops it) live ONLY in the hand-authored SQL migrations — drizzle-kit does not derive
+// triggers from this schema. Do NOT regenerate migrations from scratch; doing so silently
+// drops both behaviors. New migrations are additive on top of the existing ones.
+const baseColumns = {
+  id: uuid("id").primaryKey().defaultRandom(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+};
+
+// Native Postgres enums (never stringly-typed columns) per the naming rules.
+export const fightStatus = pgEnum("fight_status", ["scheduled", "completed", "cancelled"]);
+export const ingestStatus = pgEnum("ingest_status", ["running", "success", "failed"]);
+
+// ── Dimension ───────────────────────────────────────────────────────────────
+// `leagues` IS the league dimension, so it carries no league_id/data_source.
+export const leagues = pgTable(
+  "leagues",
+  {
+    ...baseColumns,
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+  },
+  (t) => [uniqueIndex("idx_leagues_slug").on(t.slug)]
+);
+
+// ── Fact tables ───────────────────────────────────────────────────────────────
+// Every fact table carries league_id (AR7) + data_source (AR8). Spread like
+// baseColumns so the FK target and nullability stay identical across all four.
+const factColumns = {
+  leagueId: uuid("league_id")
+    .notNull()
+    .references(() => leagues.id),
+  dataSource: text("data_source").notNull(),
+};
+
+// Natural key: one fighter per (league, slug).
+export const fighters = pgTable(
+  "fighters",
+  {
+    ...baseColumns,
+    ...factColumns,
+    slug: text("slug").notNull(),
+    fullName: text("full_name").notNull(),
+    nickname: text("nickname"),
+    isActive: boolean("is_active").notNull().default(true),
+  },
+  (t) => [uniqueIndex("idx_fighters_league_id_slug").on(t.leagueId, t.slug)]
+);
+
+// Natural key: one event per (league, slug).
+export const events = pgTable(
+  "events",
+  {
+    ...baseColumns,
+    ...factColumns,
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    eventDate: timestamp("event_date", { withTimezone: true }),
+    location: text("location"),
+  },
+  (t) => [uniqueIndex("idx_events_league_id_slug").on(t.leagueId, t.slug)]
+);
+
+// Natural key: one fight per (event, fighter_a, fighter_b). winner_id is set post-fight.
+export const fights = pgTable(
+  "fights",
+  {
+    ...baseColumns,
+    ...factColumns,
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id),
+    fighterAId: uuid("fighter_a_id")
+      .notNull()
+      .references(() => fighters.id),
+    fighterBId: uuid("fighter_b_id")
+      .notNull()
+      .references(() => fighters.id),
+    weightClass: text("weight_class").notNull(),
+    scheduledRounds: integer("scheduled_rounds").notNull(),
+    boutOrder: integer("bout_order"),
+    status: fightStatus("status").notNull().default("scheduled"),
+    winnerId: uuid("winner_id").references(() => fighters.id),
+    method: text("method"),
+    endRound: integer("end_round"),
+  },
+  (t) => [
+    // NOTE: this natural key is order-sensitive — the same bout ingested with fighter A/B
+    // swapped will NOT collide here. Ingest (Story 1.7) must emit a canonical A/B ordering
+    // (e.g. by fighter slug) for this index to dedupe rematches correctly.
+    uniqueIndex("idx_fights_event_id_fighter_a_id_fighter_b_id").on(
+      t.eventId,
+      t.fighterAId,
+      t.fighterBId
+    ),
+    index("idx_fights_event_id").on(t.eventId),
+    // A bout is between two distinct fighters...
+    check("fights_distinct_fighters", sql`${t.fighterAId} <> ${t.fighterBId}`),
+    // ...and the winner, when recorded, must be one of those two.
+    check(
+      "fights_winner_is_participant",
+      sql`${t.winnerId} IS NULL OR ${t.winnerId} IN (${t.fighterAId}, ${t.fighterBId})`
+    ),
+  ]
+);
+
+// Natural key: one row per (fight, fighter, round). Stat columns are a representative
+// set; Story 1.7's UFCStats parser may add more via a follow-up migration.
+export const rounds = pgTable(
+  "rounds",
+  {
+    ...baseColumns,
+    ...factColumns,
+    fightId: uuid("fight_id")
+      .notNull()
+      .references(() => fights.id, { onDelete: "cascade" }),
+    fighterId: uuid("fighter_id")
+      .notNull()
+      .references(() => fighters.id),
+    roundNumber: integer("round_number").notNull(),
+    knockdowns: integer("knockdowns"),
+    sigStrikesLanded: integer("sig_strikes_landed"),
+    sigStrikesAttempted: integer("sig_strikes_attempted"),
+    takedownsLanded: integer("takedowns_landed"),
+    takedownsAttempted: integer("takedowns_attempted"),
+    controlTimeSeconds: integer("control_time_seconds"),
+  },
+  (t) => [
+    uniqueIndex("idx_rounds_fight_id_fighter_id_round_number").on(
+      t.fightId,
+      t.fighterId,
+      t.roundNumber
+    ),
+  ]
+);
+
+// ── Operational tables ──────────────────────────────────────────────────────
+// No league_id/data_source — these track system activity, not fight facts.
+
+// Columns per Story 1.7's ingest contract.
+export const ingestRuns = pgTable("ingest_runs", {
+  ...baseColumns,
+  source: text("source").notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+  status: ingestStatus("status").notNull().default("running"),
+  recordsProcessed: integer("records_processed").notNull().default(0),
+  error: text("error"),
+});
+
+// Idempotency-key store for the /api/revalidate Route Handler (AR18, Story 1.9).
+// Rows are insert-only; cleanup deletes expired rows inline before each check.
+// No league_id/data_source — operational utility table, same as ingest_runs / audit_log.
+export const revalidateIdempotencyKeys = pgTable(
+  "revalidate_idempotency_keys",
+  {
+    ...baseColumns,
+    key: text("key").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("idx_revalidate_idempotency_keys_key").on(t.key),
+    index("idx_revalidate_idempotency_keys_expires_at").on(t.expiresAt),
+  ]
+);
+
+// Columns per AR9. `timestamp` is the event time; created_at/updated_at satisfy AC#3.
+export const auditLog = pgTable("audit_log", {
+  ...baseColumns,
+  timestamp: timestamp("timestamp", { withTimezone: true }).notNull().defaultNow(),
+  actorId: uuid("actor_id"),
+  actorRole: text("actor_role"),
+  action: text("action").notNull(),
+  targetTable: text("target_table"),
+  targetId: uuid("target_id"),
+  payloadJsonb: jsonb("payload_jsonb"),
+  requestId: uuid("request_id"),
+});

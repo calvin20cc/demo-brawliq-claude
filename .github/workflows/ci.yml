@@ -43,3 +43,42 @@ jobs:
 
       - name: Test
         run: npm test
+
+  # Python quality gate for the standalone ingest worker (packages/ingest).
+  # Runs in parallel with the Node job and always runs — keeping it path-filtered
+  # would make a required check silently skip when no Python files change.
+  ingest:
+    name: Ingest · Ruff · Black · Mypy · Pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/ingest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up uv (Python 3.12)
+        uses: astral-sh/setup-uv@v3
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies (with dev extras)
+        run: uv sync --extra dev
+
+      - name: Lint + Format check
+        run: uv run ruff check . && uv run black --check .
+
+      # mypy and pytest are independent — run mypy in the background so they
+      # overlap. Both exit codes are captured; the step fails if either fails.
+      - name: Typecheck + Test
+        shell: bash
+        run: |
+          uv run mypy ingest &
+          mypy_pid=$!
+          uv run pytest
+          pytest_rc=$?
+          wait "$mypy_pid"; mypy_rc=$?
+          [ "$pytest_rc" -eq 0 ] && [ "$mypy_rc" -eq 0 ]

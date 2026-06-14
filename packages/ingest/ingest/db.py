@@ -1,0 +1,204 @@
+"""Supabase write client + canonical upsert layer for the ingest worker.
+
+`get_db()` is the cached supabase-py client (Story 1.6). `IngestRepository`
+(Story 1.7) maps parsed records to canonical rows via PostgREST
+``upsert(..., on_conflict=<natural key>)`` (AR11), stamping every fact row with
+``data_source`` (AR8) + ``league_id`` (AR7).
+
+Writes happen OUTSIDE Drizzle, so ``updated_at`` is maintained by the DB
+``set_updated_at()`` trigger (migration 0001) — never set here. Insertion order
+respects FKs: leagues → fighters → events → fights → rounds.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from functools import lru_cache
+from typing import TYPE_CHECKING, Any, cast
+
+from supabase import create_client
+
+from .config import get_settings
+from .models import ParsedEvent, ParsedFight, ParsedFighter, ParsedRound
+
+if TYPE_CHECKING:  # supabase ships no stubs; only needed for annotations.
+    from supabase import Client
+
+
+@lru_cache
+def get_db() -> Client:
+    """Return the cached supabase-py client (authed with the secret key)."""
+    settings = get_settings()
+    return create_client(settings.supabase_url, settings.supabase_secret_key)
+
+
+def _now_iso() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _first_id(response: Any) -> str:
+    """Read the surrogate `id` from a PostgREST upsert/insert representation."""
+    data = response.data or []
+    if not data:
+        raise RuntimeError("expected a returned row with an id, got none")
+    return cast(str, data[0]["id"])
+
+
+class IngestRepository:
+    """Typed canonical-table writes over a supabase-py client.
+
+    All fact upserts stamp ``data_source`` + ``league_id`` and key on the table's
+    natural composite index so re-ingests update in place rather than duplicate.
+    """
+
+    def __init__(self, client: Client) -> None:
+        self._c = client
+        self._league_ids: dict[str, str] = {}
+
+    # ── leagues (dimension) ──────────────────────────────────────────────
+    def resolve_league_id(self, slug: str = "ufc") -> str:
+        """Return the league id for ``slug``, creating the row if absent."""
+        if slug in self._league_ids:
+            return self._league_ids[slug]
+        found = self._c.table("leagues").select("id").eq("slug", slug).execute()
+        rows = found.data or []
+        if rows:
+            league_id = cast(str, cast("dict[str, Any]", rows[0])["id"])
+        else:
+            created = (
+                self._c.table("leagues")
+                .upsert({"slug": slug, "name": slug.upper()}, on_conflict="slug")
+                .execute()
+            )
+            league_id = _first_id(created)
+        self._league_ids[slug] = league_id
+        return league_id
+
+    # ── ingest_runs lifecycle ────────────────────────────────────────────
+    def start_run(self, source: str) -> str:
+        """Insert an ingest_runs row (status='running') and return its id."""
+        res = (
+            self._c.table("ingest_runs")
+            .insert({"source": source, "status": "running", "started_at": _now_iso()})
+            .execute()
+        )
+        return _first_id(res)
+
+    def finish_run(
+        self,
+        run_id: str,
+        *,
+        status: str,
+        records_processed: int,
+        error: str | None = None,
+    ) -> None:
+        """Finalize an ingest_runs row (status, finished_at, counts, error)."""
+        self._c.table("ingest_runs").update(
+            {
+                "status": status,
+                "finished_at": _now_iso(),
+                "records_processed": records_processed,
+                "error": error,
+            }
+        ).eq("id", run_id).execute()
+
+    # ── fact upserts (AR11 natural keys) ─────────────────────────────────
+    def upsert_fighter(
+        self, parsed: ParsedFighter, *, league_id: str, data_source: str
+    ) -> str:
+        row = {
+            "slug": parsed.slug,
+            "full_name": parsed.full_name,
+            "nickname": parsed.nickname,
+            "is_active": parsed.is_active,
+            "league_id": league_id,
+            "data_source": data_source,
+        }
+        res = (
+            self._c.table("fighters")
+            .upsert(row, on_conflict="league_id,slug")
+            .execute()
+        )
+        return _first_id(res)
+
+    def upsert_event(
+        self, parsed: ParsedEvent, *, league_id: str, data_source: str
+    ) -> str:
+        row = {
+            "slug": parsed.slug,
+            "name": parsed.name,
+            "event_date": parsed.event_date.isoformat() if parsed.event_date else None,
+            "location": parsed.location,
+            "league_id": league_id,
+            "data_source": data_source,
+        }
+        res = (
+            self._c.table("events").upsert(row, on_conflict="league_id,slug").execute()
+        )
+        return _first_id(res)
+
+    def upsert_fight(
+        self,
+        parsed: ParsedFight,
+        *,
+        event_id: str,
+        fighter_a_id: str,
+        fighter_b_id: str,
+        winner_id: str | None,
+        weight_class: str,
+        bout_order: int | None,
+        league_id: str,
+        data_source: str,
+    ) -> str:
+        row = {
+            "event_id": event_id,
+            "fighter_a_id": fighter_a_id,
+            "fighter_b_id": fighter_b_id,
+            "winner_id": winner_id,
+            "weight_class": weight_class or parsed.weight_class,
+            "scheduled_rounds": parsed.scheduled_rounds,
+            "bout_order": bout_order,
+            "status": parsed.status,
+            "method": parsed.method,
+            "end_round": parsed.end_round,
+            "league_id": league_id,
+            "data_source": data_source,
+        }
+        res = (
+            self._c.table("fights")
+            .upsert(row, on_conflict="event_id,fighter_a_id,fighter_b_id")
+            .execute()
+        )
+        return _first_id(res)
+
+    def upsert_rounds(
+        self,
+        rounds: list[tuple[str, ParsedRound]],
+        *,
+        fight_id: str,
+        league_id: str,
+        data_source: str,
+    ) -> int:
+        """Upsert per-round rows from (resolved fighter_id, ParsedRound) pairs."""
+        payload = [
+            {
+                "fight_id": fight_id,
+                "fighter_id": fighter_id,
+                "round_number": r.round_number,
+                "knockdowns": r.knockdowns,
+                "sig_strikes_landed": r.sig_strikes_landed,
+                "sig_strikes_attempted": r.sig_strikes_attempted,
+                "takedowns_landed": r.takedowns_landed,
+                "takedowns_attempted": r.takedowns_attempted,
+                "control_time_seconds": r.control_time_seconds,
+                "league_id": league_id,
+                "data_source": data_source,
+            }
+            for fighter_id, r in rounds
+        ]
+        if not payload:
+            return 0
+        self._c.table("rounds").upsert(
+            payload, on_conflict="fight_id,fighter_id,round_number"
+        ).execute()
+        return len(payload)

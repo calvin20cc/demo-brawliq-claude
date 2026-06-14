@@ -13,3 +13,9 @@ _bmad
 .vercel
 *.min.js
 *.min.css
+
+# drizzle-kit generated migration artifacts (SQL + meta snapshots)
+supabase/migrations
+
+# Python ingest worker — formatted by Black/Ruff, not Prettier (incl. its .venv)
+packages/ingest

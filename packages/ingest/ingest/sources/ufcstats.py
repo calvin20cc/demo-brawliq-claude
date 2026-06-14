@@ -1,0 +1,168 @@
+"""The UFCStats ingest source (Story 1.7): events → fighters → fights → rounds.
+
+`discover()` lists completed events (filtered by ``--since``); `process()` ingests
+one event end-to-end — upserting the event, both fighters of each bout, the fight
+(with canonical A/B ordering by slug, AR-dedupe), and per-round stats. Fetching,
+rate-limiting, raw-HTML archival, and the anti-bot challenge are inherited from
+`IngestSource`; this class only knows *what to fetch and how to interpret it*.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from datetime import date
+from typing import TYPE_CHECKING
+
+import httpx
+
+from ..models import BoutRef
+from ..observability import Logger
+from ..parsers.ufcstats import parse_event, parse_fight, parse_fighter
+from ..parsers.ufcstats import parse_events_list as _parse_events_list
+from ..storage import StorageClient
+from .base import FetchTarget, IngestSource, RateLimiter
+
+if TYPE_CHECKING:
+    from ..db import IngestRepository
+
+_EVENTS_URL = "http://ufcstats.com/statistics/events/completed?page=all"
+_LEAGUE_SLUG = "ufc"
+
+
+class UFCStatsSource(IngestSource):
+    """Ingests UFC data from ufcstats.com."""
+
+    source_name = "ufcstats"
+
+    def __init__(
+        self,
+        *,
+        http_client: httpx.Client,
+        storage_client: StorageClient,
+        bucket: str,
+        rate_limiter: RateLimiter,
+        logger: Logger | None = None,
+    ) -> None:
+        super().__init__(
+            http_client=http_client,
+            storage_client=storage_client,
+            bucket=bucket,
+            rate_limiter=rate_limiter,
+            logger=logger,
+        )
+        # uid → (fighter_id, slug); fetch each fighter at most once per run.
+        self._fighters: dict[str, tuple[str, str]] = {}
+
+    def discover(self, since: date) -> Iterable[FetchTarget]:
+        """Yield event targets for events on/after ``since`` (unknown dates kept)."""
+        raw = self.fetch_and_archive(FetchTarget(_EVENTS_URL, kind="events-list"))
+        for link in _parse_events_list(raw.html):
+            if link.event_date is not None and link.event_date.date() < since:
+                continue
+            yield FetchTarget(link.url, kind="event", label=link.name)
+
+    def process(self, target: FetchTarget, repo: IngestRepository) -> int:
+        """Ingest one event end-to-end; return canonical rows written."""
+        league_id = repo.resolve_league_id(_LEAGUE_SLUG)
+        data_source = self.source_name
+
+        raw = self.fetch_and_archive(target)
+        event, bouts = parse_event(raw.html)
+        event_id = repo.upsert_event(
+            event, league_id=league_id, data_source=data_source
+        )
+        records = 1
+
+        for bout in bouts:
+            try:
+                records += self._process_bout(
+                    bout, repo, event_id, league_id, data_source
+                )
+            except Exception as exc:  # one malformed bout must not abort the event
+                self._log.error(
+                    "bout_failed",
+                    event_slug=event.slug,
+                    fight_url=bout.fight_url,
+                    error=repr(exc),
+                )
+        return records
+
+    def _process_bout(
+        self,
+        bout: BoutRef,
+        repo: IngestRepository,
+        event_id: str,
+        league_id: str,
+        data_source: str,
+    ) -> int:
+        if not bout.fighter_a_uid or not bout.fighter_b_uid:
+            raise ValueError(f"bout missing fighter ids: {bout.fight_url}")
+
+        written = 0
+        a_id, a_slug, a_new = self._ensure_fighter(
+            bout.fighter_a_uid, bout.fighter_a_url, repo, league_id, data_source
+        )
+        b_id, b_slug, b_new = self._ensure_fighter(
+            bout.fighter_b_uid, bout.fighter_b_url, repo, league_id, data_source
+        )
+        written += int(a_new) + int(b_new)
+
+        raw = self.fetch_and_archive(FetchTarget(bout.fight_url, kind="fight"))
+        fight = parse_fight(raw.html)
+
+        by_uid: dict[str, tuple[str, str]] = {
+            bout.fighter_a_uid: (a_id, a_slug),
+            bout.fighter_b_uid: (b_id, b_slug),
+        }
+        # Canonical A/B ordering by slug so an A/B-swapped re-ingest dedupes (AR11).
+        (_, (fa_id, _fa_slug)), (_, (fb_id, _fb_slug)) = sorted(
+            by_uid.items(), key=lambda item: item[1][1]
+        )
+        winner_id = (
+            by_uid[fight.winner_uid][0]
+            if fight.winner_uid and fight.winner_uid in by_uid
+            else None
+        )
+
+        fight_id = repo.upsert_fight(
+            fight,
+            event_id=event_id,
+            fighter_a_id=fa_id,
+            fighter_b_id=fb_id,
+            winner_id=winner_id,
+            weight_class=bout.weight_class or fight.weight_class,
+            bout_order=bout.bout_order,
+            league_id=league_id,
+            data_source=data_source,
+        )
+        written += 1
+
+        round_rows = [
+            (by_uid[r.fighter_uid][0], r)
+            for r in fight.rounds
+            if r.fighter_uid in by_uid
+        ]
+        written += repo.upsert_rounds(
+            round_rows, fight_id=fight_id, league_id=league_id, data_source=data_source
+        )
+        return written
+
+    def _ensure_fighter(
+        self,
+        uid: str,
+        url: str,
+        repo: IngestRepository,
+        league_id: str,
+        data_source: str,
+    ) -> tuple[str, str, bool]:
+        """Return (fighter_id, slug, created_this_run); fetch the page once per run."""
+        if uid in self._fighters:
+            fighter_id, slug = self._fighters[uid]
+            return fighter_id, slug, False
+        raw = self.fetch_and_archive(FetchTarget(url, kind="fighter"))
+        parsed = parse_fighter(raw.html, uid)
+        fighter_id = repo.upsert_fighter(
+            parsed, league_id=league_id, data_source=data_source
+        )
+        self._fighters[uid] = (fighter_id, parsed.slug)
+        return fighter_id, parsed.slug, True
