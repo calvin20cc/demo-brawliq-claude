@@ -1,0 +1,2 @@
+ALTER TABLE "fights" ADD CONSTRAINT "fights_distinct_fighters" CHECK ("fights"."fighter_a_id" <> "fights"."fighter_b_id");--> statement-breakpoint
+ALTER TABLE "fights" ADD CONSTRAINT "fights_winner_is_participant" CHECK ("fights"."winner_id" IS NULL OR "fights"."winner_id" IN ("fights"."fighter_a_id", "fights"."fighter_b_id"));

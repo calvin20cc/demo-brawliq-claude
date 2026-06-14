@@ -1,7 +1,13 @@
 // Vitest global setup. Registers jest-dom matchers (toBeInTheDocument, etc.)
-// for use in component tests. Referenced by `test.setupFiles` in vitest.config.ts.
+// and vitest-axe's `toHaveNoViolations` matcher (Story 1.5 a11y gate) for use
+// in component tests. Referenced by `test.setupFiles` in vitest.config.ts.
 import "@testing-library/jest-dom/vitest";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
+import * as axeMatchers from "vitest-axe/matchers";
+
+// vitest-axe 0.1.0 ships an empty `extend-expect`, so register its
+// `toHaveNoViolations` matcher manually (Story 1.5 a11y gate).
+expect.extend(axeMatchers);
 
 // jsdom does not implement matchMedia; next-themes (and many UI libs) call it.
 if (typeof window !== "undefined" && !window.matchMedia) {
