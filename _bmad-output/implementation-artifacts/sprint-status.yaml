@@ -35,7 +35,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-06-03
-last_updated: 2026-09-19  # story 4-3-b gates verified → review
+last_updated: 2026-09-20  # story 4-3-b code review patches applied → done
 # 2026-07-21: story 4-1 code review complete → done: 9 patches applied (AR24 fix, Literal type, Dockerfile hardening, Sentry flush, error response header)
 # 2026-06-03: story 1-1 moved review → done after code review (10 patches applied, 3 deferred)
 # 2026-06-03: story 1-2 created (backlog → ready-for-dev)
@@ -121,7 +121,7 @@ development_status:
   4-1-scaffold-python-fastapi-ml-service: done
   4-2-create-predictions-and-prediction-outcomes-tables: done
   4-3-a-build-training-dataset-pipeline-and-feature-engineering-module: done
-  4-3-b-train-prediction-model-and-enforce-launch-gate: review
+  4-3-b-train-prediction-model-and-enforce-launch-gate: done
   4-3-c-implement-per-bucket-calibration-tracking-and-adjustment: backlog
   4-3-d-implement-inference-module-and-service-startup-loading: backlog
   4-4-implement-v1-predict-and-v1-calibration-endpoints: backlog

@@ -65,9 +65,8 @@ export async function POST(request: Request): Promise<Response> {
     let inserted: { id: string }[];
     try {
       const now = new Date();
-      await db
-        .delete(revalidateIdempotencyKeys)
-        .where(lt(revalidateIdempotencyKeys.expiresAt, now));
+      // Fire-and-forget: expired-key cleanup must not block or fail the idempotency check.
+      void db.delete(revalidateIdempotencyKeys).where(lt(revalidateIdempotencyKeys.expiresAt, now));
 
       const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
       inserted = await db

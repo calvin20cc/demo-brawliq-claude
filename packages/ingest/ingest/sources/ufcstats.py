@@ -122,11 +122,16 @@ class UFCStatsSource(IngestSource):
         (_, (fa_id, _fa_slug)), (_, (fb_id, _fb_slug)) = sorted(
             by_uid.items(), key=lambda item: item[1][1]
         )
-        winner_id = (
-            by_uid[fight.winner_uid][0]
-            if fight.winner_uid and fight.winner_uid in by_uid
-            else None
-        )
+        winner_id = None
+        if fight.winner_uid:
+            if fight.winner_uid in by_uid:
+                winner_id = by_uid[fight.winner_uid][0]
+            else:
+                self._log.warning(
+                    "winner_uid_not_in_bout_fighters",
+                    winner_uid=fight.winner_uid,
+                    fight_url=bout.fight_url,
+                )
 
         fight_id = repo.upsert_fight(
             fight,

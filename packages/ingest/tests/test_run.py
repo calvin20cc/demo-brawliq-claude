@@ -180,10 +180,13 @@ def test_run_skips_failing_target_without_aborting(
 
     exit_code = run.main(["--source", "flaky"])
 
-    # one bad target is logged + skipped; the run still finalizes success
-    assert exit_code == 0
-    assert db.tables["ingest_runs"][0]["status"] == "success"
-    assert db.tables["ingest_runs"][0]["records_processed"] == 0
+    # one bad target is logged + skipped; run finalizes (finish_run called),
+    # but status is "failed" when 0 records were written (all-targets-fail guard).
+    assert exit_code == 1
+    run_row = db.tables["ingest_runs"][0]
+    assert run_row["status"] == "failed"
+    assert run_row["records_processed"] == 0
+    assert run_row["finished_at"] is not None
 
 
 def test_run_finalizes_failed_on_systemic_error(

@@ -93,14 +93,23 @@ class IngestRepository:
         error: str | None = None,
     ) -> None:
         """Finalize an ingest_runs row (status, finished_at, counts, error)."""
-        self._c.table("ingest_runs").update(
-            {
-                "status": status,
-                "finished_at": _now_iso(),
-                "records_processed": records_processed,
-                "error": error,
-            }
-        ).eq("id", run_id).execute()
+        res = (
+            self._c.table("ingest_runs")
+            .update(
+                {
+                    "status": status,
+                    "finished_at": _now_iso(),
+                    "records_processed": records_processed,
+                    "error": error,
+                }
+            )
+            .eq("id", run_id)
+            .execute()
+        )
+        if not (res.data or []):
+            raise RuntimeError(
+                f"finish_run: no ingest_runs row matched id={run_id!r}; row may have been deleted"
+            )
 
     # ── fact upserts (AR11 natural keys) ─────────────────────────────────
     def upsert_fighter(

@@ -22,9 +22,9 @@ from ..models import (
     ParsedRound,
 )
 
-_UID_RE = re.compile(r"/(?:fighter|event|fight)-details/([0-9a-f]+)")
+_UID_RE = re.compile(r"/(?:fighter|event|fight)-details/([0-9a-f]+)", re.IGNORECASE)
 _XOFY_RE = re.compile(r"(\d+)\s+of\s+(\d+)")
-_CTRL_RE = re.compile(r"(\d+):(\d+)$")
+_CTRL_RE = re.compile(r"(\d+):([0-5]\d)$")
 _RNDFMT_RE = re.compile(r"(\d+)\s*Rnd")
 
 
@@ -54,7 +54,7 @@ def _ps(col: Node) -> list[str]:
 
 def _parse_int(text: str) -> int | None:
     stripped = text.strip()
-    return int(stripped) if stripped.isdigit() else None
+    return int(stripped) if stripped.isdecimal() else None
 
 
 def _parse_x_of_y(text: str) -> tuple[int | None, int | None]:
@@ -270,14 +270,14 @@ def parse_fight(html: str) -> ParsedFight:
     if len(fighters) < 2:
         raise ValueError("fight-details page is missing its two fighters")
 
-    name_to_uid = {name: uid for uid, name, _ in fighters if name}
-    winner_uid = next((uid for uid, _, status in fighters if status == "W"), None)
+    name_to_uid = {name: uid for uid, name, _ in fighters if name and uid}
+    winner_uid = next((uid or None for uid, _, status in fighters if status == "W"), None)
 
     meta = _fight_meta(tree)
     end_round = _parse_int(meta.get("Round", ""))
     method = meta.get("Method") or None
     fmt_match = _RNDFMT_RE.search(meta.get("Time format", ""))
-    scheduled_rounds = int(fmt_match.group(1)) if fmt_match else (end_round or 3)
+    scheduled_rounds = int(fmt_match.group(1)) if fmt_match else (end_round if end_round is not None else 3)
     weight_class = _text(tree.css_first("i.b-fight-details__fight-title"))
     weight_class = re.sub(r"\s*Bout$", "", weight_class).strip()
     # A non-empty fighter status (W/L/D/NC) indicates the bout produced a result

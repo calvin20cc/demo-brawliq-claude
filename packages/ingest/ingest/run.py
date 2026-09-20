@@ -152,7 +152,8 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:
             pass
         if (
-            records > 0
+            status == "success"
+            and records > 0
             and settings.revalidate_url
             and settings.revalidate_secret
         ):
