@@ -110,6 +110,7 @@ class IngestRepository:
             "slug": parsed.slug,
             "full_name": parsed.full_name,
             "nickname": parsed.nickname,
+            "stance": parsed.stance,
             "is_active": parsed.is_active,
             "league_id": league_id,
             "data_source": data_source,
@@ -145,17 +146,22 @@ class IngestRepository:
         fighter_a_id: str,
         fighter_b_id: str,
         winner_id: str | None,
-        weight_class: str,
+        weight_class: str | None,
         bout_order: int | None,
         league_id: str,
         data_source: str,
     ) -> str:
+        resolved_weight_class = weight_class or parsed.weight_class
+        if not resolved_weight_class:
+            raise ValueError(
+                f"weight_class is required but both bout listing and fight page returned empty"
+            )
         row = {
             "event_id": event_id,
             "fighter_a_id": fighter_a_id,
             "fighter_b_id": fighter_b_id,
             "winner_id": winner_id,
-            "weight_class": weight_class or parsed.weight_class,
+            "weight_class": resolved_weight_class,
             "scheduled_rounds": parsed.scheduled_rounds,
             "bout_order": bout_order,
             "status": parsed.status,
@@ -198,7 +204,7 @@ class IngestRepository:
         ]
         if not payload:
             return 0
-        self._c.table("rounds").upsert(
+        res = self._c.table("rounds").upsert(
             payload, on_conflict="fight_id,fighter_id,round_number"
         ).execute()
-        return len(payload)
+        return len(res.data or [])

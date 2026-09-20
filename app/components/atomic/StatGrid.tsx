@@ -20,6 +20,8 @@ export interface StatGridRow {
   left: string | number;
   right: string | number;
   favored?: StatGridFavored;
+  /** Reveals additional context via native <details>/<summary> on tap/click (no JS). */
+  tooltip?: string;
 }
 
 export interface StatGridProps {
@@ -72,7 +74,21 @@ export function StatGrid({ caption, leftLabel, rightLabel, rows, className }: St
                 "text-text-muted text-left font-mono text-[9px] tracking-[0.1em] uppercase"
               )}
             >
-              {row.label}
+              {row.tooltip ? (
+                <details className="cursor-pointer">
+                  <summary className="list-none [&::-webkit-details-marker]:hidden">
+                    {row.label}
+                    <span aria-hidden="true" className="ml-1 text-text-muted">
+                      ⓘ
+                    </span>
+                  </summary>
+                  <p className="mt-1 font-sans normal-case tracking-normal text-body-sm text-text-muted">
+                    {row.tooltip}
+                  </p>
+                </details>
+              ) : (
+                row.label
+              )}
             </th>
             <ValueCell value={row.left} isFavored={row.favored === "left"} />
             <ValueCell value={row.right} isFavored={row.favored === "right"} />

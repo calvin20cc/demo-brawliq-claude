@@ -22,3 +22,28 @@ if (typeof window !== "undefined" && !window.matchMedia) {
     dispatchEvent: vi.fn(),
   }));
 }
+
+// jsdom does not implement ResizeObserver; cmdk uses it internally for list
+// height tracking. Provide a no-op stub so cmdk mounts without throwing.
+if (typeof window !== "undefined" && !window.ResizeObserver) {
+  window.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
+// jsdom 29.x does not implement HTMLElement.isContentEditable. Polyfill so
+// the SearchCommandMenu keydown guard (`?.isContentEditable`) works in tests.
+if (
+  typeof window !== "undefined" &&
+  !Object.prototype.hasOwnProperty.call(HTMLElement.prototype, "isContentEditable")
+) {
+  Object.defineProperty(HTMLElement.prototype, "isContentEditable", {
+    get(this: HTMLElement) {
+      const ce = this.getAttribute("contenteditable");
+      return ce !== null && ce !== "false";
+    },
+    configurable: true,
+  });
+}

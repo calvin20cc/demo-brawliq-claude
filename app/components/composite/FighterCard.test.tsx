@@ -65,4 +65,9 @@ describe("FighterCard", () => {
     );
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it("renders without record when prop is omitted (directory use)", () => {
+    render(<FighterCard name="Conor McGregor" variant="grid-card" />);
+    expect(screen.getByText("Conor McGregor")).toBeInTheDocument();
+  });
 });

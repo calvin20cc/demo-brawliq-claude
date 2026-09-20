@@ -1,0 +1,40 @@
+name: Lighthouse CI
+
+# Fires when Vercel (or any deployment service) posts a deployment_status
+# webhook to GitHub. The event contains the deployment URL and state.
+on:
+  deployment_status:
+
+permissions:
+  statuses: write # post check results back to the commit
+  contents: read
+
+concurrency:
+  group: lighthouse-${{ github.event.deployment.id }}
+  cancel-in-progress: false
+
+jobs:
+  lighthouse:
+    name: Lighthouse · CWV Gates
+    # Only run when a production deployment succeeds.
+    # Remove the environment condition to also gate preview deployments.
+    if: |
+      github.event.deployment_status.state == 'success' &&
+      github.event.deployment.environment == 'Production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+
+      - name: Run Lighthouse CI
+        env:
+          LHCI_DEPLOYMENT_URL: ${{ github.event.deployment_status.target_url }}
+          LHCI_GITHUB_APP_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx --yes @lhci/cli@0.15.1 autorun

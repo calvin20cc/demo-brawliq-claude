@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -65,6 +66,7 @@ export const fighters = pgTable(
     fullName: text("full_name").notNull(),
     nickname: text("nickname"),
     isActive: boolean("is_active").notNull().default(true),
+    stance: text("stance"),
   },
   (t) => [uniqueIndex("idx_fighters_league_id_slug").on(t.leagueId, t.slug)]
 );
@@ -153,6 +155,7 @@ export const rounds = pgTable(
       t.fighterId,
       t.roundNumber
     ),
+    index("idx_rounds_fighter_id").on(t.fighterId),
   ]
 );
 
@@ -169,6 +172,57 @@ export const ingestRuns = pgTable("ingest_runs", {
   recordsProcessed: integer("records_processed").notNull().default(0),
   error: text("error"),
 });
+
+// ── ML prediction tables ─────────────────────────────────────────────────────
+// Not fact tables — no league_id/data_source. ML output has system provenance,
+// not external-source provenance. Same category as ingest_runs / audit_log.
+
+// One row per (fight, model_version). The UNIQUE constraint enables A/B rollouts
+// and idempotent UPSERT in Story 4.4.
+export const predictions = pgTable(
+  "predictions",
+  {
+    ...baseColumns,
+    fightId: uuid("fight_id")
+      .notNull()
+      .references(() => fights.id),
+    // Probability that fighter_a wins (0.0–1.0). Checked at DB layer as backstop.
+    probFighterA: doublePrecision("prob_fighter_a").notNull(),
+    // Categorical label (e.g. "low"/"medium"/"high"); exact values defined by 4.3.x.
+    confidenceBand: text("confidence_band").notNull(),
+    // Semver string (e.g. "1.0.0"); identifies which model produced this prediction.
+    modelVersion: text("model_version").notNull(),
+    // When the ML service generated this prediction.
+    generatedAt: timestamp("generated_at", { withTimezone: true }).notNull(),
+    // Probability bin label (e.g. "0.50-0.55"); values defined by 4.3.c calibration.
+    calibrationBucket: text("calibration_bucket").notNull(),
+  },
+  (t) => [
+    uniqueIndex("idx_predictions_fight_id_model_version").on(t.fightId, t.modelVersion),
+    // No standalone idx on fight_id — the composite UNIQUE index above covers it via leftmost prefix.
+    check("predictions_prob_range", sql`${t.probFighterA} >= 0 AND ${t.probFighterA} <= 1`),
+  ]
+);
+
+// At most one outcome row per fight (fight results are deterministic). The UNIQUE
+// constraint enables the Story 4.5 webhook UPSERT pattern.
+export const predictionOutcomes = pgTable(
+  "prediction_outcomes",
+  {
+    ...baseColumns,
+    fightId: uuid("fight_id")
+      .notNull()
+      .references(() => fights.id),
+    // Nullable: NULL represents draw or no-contest.
+    actualWinnerId: uuid("actual_winner_id").references(() => fighters.id),
+    completedAt: timestamp("completed_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("idx_prediction_outcomes_fight_id").on(t.fightId),
+    // FK column — PG does not auto-index FKs; needed for winner-centric queries in Story 4.7.
+    index("idx_prediction_outcomes_actual_winner_id").on(t.actualWinnerId),
+  ]
+);
 
 // Idempotency-key store for the /api/revalidate Route Handler (AR18, Story 1.9).
 // Rows are insert-only; cleanup deletes expired rows inline before each check.

@@ -63,6 +63,7 @@ def test_parse_fighter() -> None:
     assert fighter.slug == slugify(fighter.full_name)
     assert fighter.source_uid == "01641ba5df0c69b0"
     assert fighter.is_active is True
+    assert fighter.stance in ("orthodox", "southpaw", "switch", None)
 
 
 def test_parse_fight_result_and_rounds() -> None:

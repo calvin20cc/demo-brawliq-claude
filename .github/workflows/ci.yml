@@ -82,3 +82,71 @@ jobs:
           pytest_rc=$?
           wait "$mypy_pid"; mypy_rc=$?
           [ "$pytest_rc" -eq 0 ] && [ "$mypy_rc" -eq 0 ]
+
+  # Python quality gate for the ML prediction service (packages/ml-service).
+  # Runs in parallel with the Node and ingest jobs.
+  ml-service:
+    name: ML Service · Ruff · Black · Mypy · Pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/ml-service
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up uv (Python 3.12)
+        uses: astral-sh/setup-uv@v3
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies (with dev extras)
+        run: uv sync --extra dev
+
+      - name: Lint + Format check
+        run: uv run ruff check . && uv run black --check .
+
+      # mypy and pytest run in parallel; both exit codes are captured.
+      - name: Typecheck + Test
+        shell: bash
+        env:
+          BRAWLIQ_ENV: local
+        run: |
+          uv run mypy ml_service &
+          mypy_pid=$!
+          uv run pytest
+          pytest_rc=$?
+          wait "$mypy_pid"; mypy_rc=$?
+          [ "$pytest_rc" -eq 0 ] && [ "$mypy_rc" -eq 0 ]
+
+  # Scans package.json dependencies against a gambling/sportsbook denylist (AR28, FR27).
+  # Runs in parallel with the Node and Python jobs — no install step needed.
+  dependency-audit:
+    name: Dependency Audit · No-Gambling Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Scan for gambling/sportsbook packages
+        shell: bash
+        run: |
+          DENYLIST="betway|bet365|bovada|draftkings|fanduel|betmgm|caesars|pinnaclesports|pointsbet|unibet|oddsjam|betfair|betsson|williamhill|sportsbook|gambling|bookmaker|odds-api|sports-odds"
+          # Extract dependency names from package.json (dependencies + devDependencies)
+          DEPS=$(node -e "
+            const p = require('./package.json');
+            const all = { ...p.dependencies, ...p.devDependencies };
+            console.log(Object.keys(all).join('\n'));
+          ")
+          VIOLATIONS=$(echo "$DEPS" | grep -iE "($DENYLIST)" || true)
+          if [ -n "$VIOLATIONS" ]; then
+            echo "::error::❌ Gambling/sportsbook dependency detected (AR28 violation):"
+            echo "$VIOLATIONS"
+            exit 1
+          fi
+          echo "✅ Dependency audit passed — no gambling/sportsbook packages found."

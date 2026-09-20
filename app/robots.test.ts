@@ -1,0 +1,52 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import robots from "@/app/robots";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("robots", () => {
+  it("allows all user agents at the root path", () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://brawliq.com");
+    const result = robots();
+    const rules = Array.isArray(result.rules) ? result.rules[0] : result.rules;
+    expect(rules!.userAgent).toBe("*");
+    expect(rules!.allow).toBe("/");
+  });
+
+  it("disallows /api/ to block crawlers from internal routes", () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://brawliq.com");
+    const result = robots();
+    const rules = Array.isArray(result.rules) ? result.rules[0] : result.rules;
+    expect(rules!.disallow).toContain("/api/");
+  });
+
+  it("disallows /auth/ to block crawlers from sign-in stub", () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://brawliq.com");
+    const result = robots();
+    const rules = Array.isArray(result.rules) ? result.rules[0] : result.rules;
+    expect(rules!.disallow).toContain("/auth/");
+  });
+
+  it("points sitemap to /sitemap.xml under the site base URL", () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://brawliq.com");
+    const result = robots();
+    const sitemaps = Array.isArray(result.sitemap) ? result.sitemap : [result.sitemap];
+    expect(sitemaps[0]).toBe("https://brawliq.com/sitemap.xml");
+  });
+
+  it("strips trailing slash from NEXT_PUBLIC_SITE_URL in the sitemap URL", () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://brawliq.com/");
+    const result = robots();
+    const sitemaps = Array.isArray(result.sitemap) ? result.sitemap : [result.sitemap];
+    expect(sitemaps[0]).toBe("https://brawliq.com/sitemap.xml");
+  });
+
+  it("falls back to localhost:3000 when NEXT_PUBLIC_SITE_URL is unset", () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "");
+    const result = robots();
+    const sitemaps = Array.isArray(result.sitemap) ? result.sitemap : [result.sitemap];
+    expect(sitemaps[0]).toContain("localhost:3000");
+    expect(sitemaps[0]).toContain("/sitemap.xml");
+  });
+});

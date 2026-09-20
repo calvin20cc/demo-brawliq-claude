@@ -26,6 +26,8 @@ const EXPECTED_TABLES = [
   "ingestRuns",
   "auditLog",
   "revalidateIdempotencyKeys",
+  "predictions",
+  "predictionOutcomes",
 ] as const;
 
 const factTables = ["fighters", "events", "fights", "rounds"] as const;

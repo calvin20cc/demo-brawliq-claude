@@ -176,11 +176,19 @@ def parse_fighter(html: str, source_uid: str) -> ParsedFighter:
     tree = HTMLParser(html)
     full_name = _text(tree.css_first("span.b-content__title-highlight"))
     nickname = _text(tree.css_first("p.b-content__Nickname")) or None
+    stance: str | None = None
+    for li in tree.css("li.b-list__box-list-item"):
+        txt = " ".join(li.text(strip=True).split())
+        if txt.startswith("STANCE:"):
+            value = txt[len("STANCE:"):].strip().lower() or None
+            stance = value if value in ("orthodox", "southpaw", "switch") else None
+            break
     return ParsedFighter(
         source_uid=source_uid,
         slug=slugify(full_name),
         full_name=full_name,
         nickname=nickname,
+        stance=stance,
         is_active=True,
     )
 

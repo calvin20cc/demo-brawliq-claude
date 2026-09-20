@@ -43,6 +43,27 @@
       "when": 1781553600000,
       "tag": "0005_rounds_fight_id_cascade",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1783739810471,
+      "tag": "0006_opposite_dexter_bennett",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1784689829900,
+      "tag": "0008_predictions_triggers_rls",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1784692095374,
+      "tag": "0007_last_grandmaster",
+      "breakpoints": true
     }
   ]
 }

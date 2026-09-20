@@ -1,0 +1,231 @@
+import "server-only";
+
+import { cacheLife, cacheTag } from "next/cache";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+
+import { db } from "@/app/lib/db/client";
+import { events, fighters, fights, leagues, rounds } from "@/app/lib/db/schema";
+import type { Event, Fight, Fighter, League } from "@/app/lib/db/types";
+
+// ── Exported types ────────────────────────────────────────────────────────────
+
+export interface FighterRecord {
+  wins: number;
+  losses: number;
+  draws: number;
+}
+
+export interface CareerStats {
+  sigStrikesLanded: number;
+  sigStrikesAttempted: number;
+  takedownsLanded: number;
+  takedownsAttempted: number;
+  controlTimeSeconds: number;
+  knockdowns: number;
+}
+
+export interface FightPageFighter {
+  fighter: Fighter;
+  record: FighterRecord;
+  careerStats: CareerStats;
+}
+
+export interface FightPageData {
+  fight: Fight;
+  event: Event;
+  league: League;
+  fighterA: FightPageFighter;
+  fighterB: FightPageFighter;
+}
+
+// ── Sitemap queries ───────────────────────────────────────────────────────────
+
+export interface SitemapFightEntry {
+  fighterASlug: string;
+  fighterBSlug: string;
+  eventSlug: string;
+  leagueSlug: string;
+  updatedAt: Date;
+}
+
+export interface SitemapWeightClassEntry {
+  weightClass: string;
+  leagueSlug: string;
+}
+
+export async function getSitemapFights(): Promise<SitemapFightEntry[]> {
+  "use cache";
+  cacheTag("events");
+  cacheLife("days");
+
+  const fa = alias(fighters, "fa");
+  const fb = alias(fighters, "fb");
+
+  return db
+    .select({
+      fighterASlug: fa.slug,
+      fighterBSlug: fb.slug,
+      eventSlug: events.slug,
+      leagueSlug: leagues.slug,
+      updatedAt: fights.updatedAt,
+    })
+    .from(fights)
+    .innerJoin(fa, eq(fights.fighterAId, fa.id))
+    .innerJoin(fb, eq(fights.fighterBId, fb.id))
+    .innerJoin(events, eq(fights.eventId, events.id))
+    .innerJoin(leagues, eq(fights.leagueId, leagues.id))
+    .orderBy(asc(events.slug), asc(fights.boutOrder));
+}
+
+export async function getSitemapWeightClasses(): Promise<SitemapWeightClassEntry[]> {
+  "use cache";
+  cacheTag("events");
+  cacheLife("days");
+
+  const rows = await db
+    .selectDistinct({
+      weightClass: fights.weightClass,
+      leagueSlug: leagues.slug,
+    })
+    .from(fights)
+    .innerJoin(leagues, eq(fights.leagueId, leagues.id))
+    .orderBy(asc(leagues.slug), asc(fights.weightClass));
+
+  return rows.filter((r): r is SitemapWeightClassEntry => Boolean(r.weightClass));
+}
+
+// ── Query ─────────────────────────────────────────────────────────────────────
+
+const zeroStats: CareerStats = {
+  sigStrikesLanded: 0,
+  sigStrikesAttempted: 0,
+  takedownsLanded: 0,
+  takedownsAttempted: 0,
+  controlTimeSeconds: 0,
+  knockdowns: 0,
+};
+
+export async function getFightPageData(
+  leagueSlug: string,
+  eventSlug: string,
+  matchupSlug: string
+): Promise<FightPageData | null> {
+  "use cache";
+  cacheTag("events", `fight:${eventSlug}:${matchupSlug}`);
+  cacheLife("days");
+
+  // 0. Parse matchupSlug → fighterASlug + fighterBSlug
+  // lastIndexOf so a fighter slug that itself contains "-vs-" (e.g. "evan-vs-fight")
+  // doesn't corrupt slugA; the separator is always the final "-vs-" token.
+  const vsIdx = matchupSlug.lastIndexOf("-vs-");
+  if (vsIdx === -1) return null;
+  const slugA = matchupSlug.slice(0, vsIdx);
+  const slugB = matchupSlug.slice(vsIdx + 4);
+  if (!slugA || !slugB) return null;
+
+  // 1. Resolve league
+  const [leagueRow] = await db.select().from(leagues).where(eq(leagues.slug, leagueSlug)).limit(1);
+  if (!leagueRow) return null;
+
+  // 2. Resolve event (leagueId + slug — unique index on both)
+  const [eventRow] = await db
+    .select()
+    .from(events)
+    .where(and(eq(events.leagueId, leagueRow.id), eq(events.slug, eventSlug)))
+    .limit(1);
+  if (!eventRow) return null;
+
+  // 3. Batch-resolve both fighters by slug (one query via inArray)
+  const fighterRows = await db
+    .select()
+    .from(fighters)
+    .where(and(eq(fighters.leagueId, leagueRow.id), inArray(fighters.slug, [slugA, slugB])));
+  const fighterARow = fighterRows.find((f) => f.slug === slugA);
+  const fighterBRow = fighterRows.find((f) => f.slug === slugB);
+  if (!fighterARow || !fighterBRow) return null;
+
+  // 4. Resolve fight (canonical A/B order: slugA = fighter_a_id in DB,
+  //    as emitted by the ingest worker and linked from the event page)
+  const [fightRow] = await db
+    .select()
+    .from(fights)
+    .where(
+      and(
+        eq(fights.eventId, eventRow.id),
+        eq(fights.fighterAId, fighterARow.id),
+        eq(fights.fighterBId, fighterBRow.id)
+      )
+    )
+    .limit(1);
+  if (!fightRow) return null;
+
+  // 5. Career stats for BOTH fighters in one query (GROUP BY fighter_id).
+  //    Scope by fighterId ONLY — rounds.leagueId can diverge from fight.leagueId
+  //    (known schema issue in deferred-work.md).
+  const statsRows = await db
+    .select({
+      fighterId: rounds.fighterId,
+      sigStrikesLanded: sql<number>`COALESCE(SUM(${rounds.sigStrikesLanded}), 0)::int`,
+      sigStrikesAttempted: sql<number>`COALESCE(SUM(${rounds.sigStrikesAttempted}), 0)::int`,
+      takedownsLanded: sql<number>`COALESCE(SUM(${rounds.takedownsLanded}), 0)::int`,
+      takedownsAttempted: sql<number>`COALESCE(SUM(${rounds.takedownsAttempted}), 0)::int`,
+      controlTimeSeconds: sql<number>`COALESCE(SUM(${rounds.controlTimeSeconds}), 0)::int`,
+      knockdowns: sql<number>`COALESCE(SUM(${rounds.knockdowns}), 0)::int`,
+    })
+    .from(rounds)
+    .where(inArray(rounds.fighterId, [fighterARow.id, fighterBRow.id]))
+    .groupBy(rounds.fighterId);
+
+  const statsMap = new Map(
+    statsRows.map(({ fighterId, ...stats }) => [fighterId, stats as CareerStats])
+  );
+
+  // 6. Records for BOTH fighters — one query covering all their completed fights.
+  //    Scoped to this league so cross-league records don't contaminate the count.
+  const completedFightRows = await db
+    .select({
+      fighterAId: fights.fighterAId,
+      fighterBId: fights.fighterBId,
+      winnerId: fights.winnerId,
+      method: fights.method,
+    })
+    .from(fights)
+    .where(
+      and(
+        eq(fights.leagueId, leagueRow.id),
+        or(
+          inArray(fights.fighterAId, [fighterARow.id, fighterBRow.id]),
+          inArray(fights.fighterBId, [fighterARow.id, fighterBRow.id])
+        ),
+        eq(fights.status, "completed")
+      )
+    );
+
+  function computeRecord(fid: string): FighterRecord {
+    const relevant = completedFightRows.filter((f) => f.fighterAId === fid || f.fighterBId === fid);
+    return {
+      wins: relevant.filter((f) => f.winnerId === fid).length,
+      losses: relevant.filter((f) => f.winnerId !== null && f.winnerId !== fid).length,
+      draws: relevant.filter(
+        (f) => f.winnerId === null && (f.method?.toLowerCase().includes("draw") ?? false)
+      ).length,
+    };
+  }
+
+  return {
+    fight: fightRow,
+    event: eventRow,
+    league: leagueRow,
+    fighterA: {
+      fighter: fighterARow,
+      record: computeRecord(fighterARow.id),
+      careerStats: statsMap.get(fighterARow.id) ?? zeroStats,
+    },
+    fighterB: {
+      fighter: fighterBRow,
+      record: computeRecord(fighterBRow.id),
+      careerStats: statsMap.get(fighterBRow.id) ?? zeroStats,
+    },
+  };
+}

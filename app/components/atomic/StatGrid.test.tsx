@@ -57,3 +57,42 @@ describe("StatGrid", () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 });
+
+describe("StatGrid — tooltip rows", () => {
+  it("renders a <details> element with the tooltip text when row.tooltip is provided", () => {
+    const rows: StatGridRow[] = [
+      { label: "Sig. Strikes", left: 100, right: 85, tooltip: "Total significant strikes landed" },
+    ];
+    const { container } = render(
+      <StatGrid caption="Test" leftLabel="A" rightLabel="B" rows={rows} />
+    );
+    expect(container.querySelector("details")).toBeInTheDocument();
+    expect(screen.getByText("Total significant strikes landed")).toBeInTheDocument();
+  });
+
+  it("renders the label as plain text (no <details>) when tooltip is absent", () => {
+    const rows: StatGridRow[] = [{ label: "Takedowns", left: 5, right: 3 }];
+    const { container } = render(
+      <StatGrid caption="Test" leftLabel="A" rightLabel="B" rows={rows} />
+    );
+    expect(container.querySelector("details")).not.toBeInTheDocument();
+    expect(screen.getByText("Takedowns")).toBeInTheDocument();
+  });
+
+  it("has no axe violations with a tooltip row", async () => {
+    const rows: StatGridRow[] = [
+      {
+        label: "Sig. Strikes",
+        left: 100,
+        right: 85,
+        tooltip: "Total significant strikes landed",
+        favored: "left",
+      },
+      { label: "Takedowns", left: 5, right: 3 },
+    ];
+    const { container } = render(
+      <StatGrid caption="Test" leftLabel="Fighter A" rightLabel="Fighter B" rows={rows} />
+    );
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});

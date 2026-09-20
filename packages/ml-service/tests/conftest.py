@@ -1,0 +1,33 @@
+"""Shared test fixtures for the ML service test suite."""
+
+from __future__ import annotations
+
+from collections.abc import Generator
+
+import pytest
+from starlette.testclient import TestClient
+
+from ml_service.api import app
+from ml_service.config import get_settings
+from ml_service.db import clear_db_cache
+
+
+@pytest.fixture(autouse=True)
+def _clear_settings_cache() -> Generator[None, None, None]:
+    """Reset the lru_cache before and after each test so env patches take effect."""
+    get_settings.cache_clear()
+    clear_db_cache()
+    yield
+    get_settings.cache_clear()
+    clear_db_cache()
+
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient, None, None]:
+    """TestClient with required env vars set to satisfy Settings validation."""
+    monkeypatch.setenv("BRAWLIQ_ENV", "local")
+    monkeypatch.setenv("SUPABASE_URL", "https://test.supabase.co")
+    monkeypatch.setenv("SUPABASE_SECRET_KEY", "test-secret-key")
+    get_settings.cache_clear()
+    with TestClient(app) as c:
+        yield c

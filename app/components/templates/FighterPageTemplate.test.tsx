@@ -1,0 +1,199 @@
+import { render, screen, within } from "@testing-library/react";
+import { axe } from "vitest-axe";
+import { describe, expect, it, vi } from "vitest";
+
+// next/image requires a real DOM; mock it to a plain <img> in jsdom.
+vi.mock("next/image", () => ({
+  default: ({
+    src,
+    alt,
+    width,
+    height,
+    className,
+  }: {
+    src: string;
+    alt: string;
+    width: number;
+    height: number;
+    className?: string;
+  }) => (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt={alt} width={width} height={height} className={className} />
+  ),
+}));
+
+// CompareWithPicker uses useRouter — stub it out so template tests stay static.
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
+import { FighterPageTemplate, FighterPageTemplateSkeleton } from "./FighterPageTemplate";
+import type { FighterPageData } from "@/app/lib/db/queries/fighters";
+
+// ── Fixtures ──────────────────────────────────────────────────────────────────
+
+const FIGHTER = {
+  id: "f1",
+  leagueId: "l1",
+  slug: "ilia-topuria",
+  fullName: "Ilia Topuria",
+  nickname: "El Matador",
+  isActive: true,
+  stance: null,
+  dataSource: "ufcstats",
+  createdAt: new Date(),
+  updatedAt: new Date(),
+};
+
+const OPPONENT = {
+  ...FIGHTER,
+  id: "f2",
+  slug: "alexander-volkanovski",
+  fullName: "Alexander Volkanovski",
+  nickname: null,
+};
+
+const FIGHT = {
+  id: "fight-1",
+  leagueId: "l1",
+  eventId: "e1",
+  fighterAId: "f1",
+  fighterBId: "f2",
+  weightClass: "Featherweight",
+  scheduledRounds: 5,
+  boutOrder: 1,
+  status: "completed" as const,
+  winnerId: "f1",
+  method: "KO/TKO",
+  endRound: 2,
+  dataSource: "ufcstats",
+  createdAt: new Date(),
+  updatedAt: new Date(),
+};
+
+const ROUND = {
+  id: "r1",
+  leagueId: "l1",
+  fightId: "fight-1",
+  fighterId: "f1",
+  roundNumber: 1,
+  sigStrikesLanded: 50,
+  sigStrikesAttempted: 70,
+  takedownsLanded: 1,
+  takedownsAttempted: 2,
+  controlTimeSeconds: 60,
+  knockdowns: 1,
+  dataSource: "ufcstats",
+  createdAt: new Date(),
+  updatedAt: new Date(),
+};
+
+const CAREER_STATS = {
+  sigStrikesLanded: 150,
+  sigStrikesAttempted: 200,
+  takedownsLanded: 5,
+  takedownsAttempted: 10,
+  controlTimeSeconds: 300,
+  knockdowns: 3,
+};
+
+const MOCK_DATA: FighterPageData = {
+  fighter: FIGHTER,
+  record: { wins: 16, losses: 0, draws: 0 },
+  careerStats: CAREER_STATS,
+  recentFights: [{ fight: FIGHT, opponent: OPPONENT, rounds: [ROUND] }],
+};
+
+// ── Tests ─────────────────────────────────────────────────────────────────────
+
+describe("FighterPageTemplate", () => {
+  it("renders fighter name in the hero section", () => {
+    render(<FighterPageTemplate data={MOCK_DATA} league="ufc" />);
+    expect(screen.getByRole("heading", { level: 1, name: /ilia topuria/i })).toBeInTheDocument();
+  });
+
+  it("renders fighter nickname", () => {
+    render(<FighterPageTemplate data={MOCK_DATA} league="ufc" />);
+    expect(screen.getByText(/El Matador/)).toBeInTheDocument();
+  });
+
+  it("renders the W-L-D record", () => {
+    render(<FighterPageTemplate data={MOCK_DATA} league="ufc" />);
+    // Record digits appear in the hero
+    const article = screen.getByRole("article");
+    expect(article.textContent).toContain("16");
+    expect(article.textContent).toContain("W-L-D");
+  });
+
+  it("renders the career statistics StatGrid", () => {
+    render(<FighterPageTemplate data={MOCK_DATA} league="ufc" />);
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getByText("Sig. Strikes")).toBeInTheDocument();
+    expect(screen.getByText("Takedowns")).toBeInTheDocument();
+  });
+
+  it("renders recent fight opponent name and round breakdown", () => {
+    render(<FighterPageTemplate data={MOCK_DATA} league="ufc" />);
+    expect(screen.getByText(/alexander volkanovski/i)).toBeInTheDocument();
+    expect(screen.getByText(/round 1/i)).toBeInTheDocument();
+  });
+
+  it("renders a 'Compare with…' button in the hero section", () => {
+    render(<FighterPageTemplate data={MOCK_DATA} league="ufc" />);
+    const hero = screen.getByRole("region", { name: /fighter profile/i });
+    expect(within(hero).getByRole("button", { name: /compare with/i })).toBeInTheDocument();
+  });
+
+  it("shows 'No completed fights available' when recentFights is empty", () => {
+    const emptyData: FighterPageData = { ...MOCK_DATA, recentFights: [] };
+    render(<FighterPageTemplate data={emptyData} league="ufc" />);
+    expect(screen.getByText(/no completed fights available/i)).toBeInTheDocument();
+  });
+
+  it("does not render nickname when null", () => {
+    const noNick: FighterPageData = {
+      ...MOCK_DATA,
+      fighter: { ...FIGHTER, nickname: null },
+    };
+    const { container } = render(<FighterPageTemplate data={noNick} league="ufc" />);
+    expect(container.querySelector("em, i")).not.toBeInTheDocument();
+    expect(container.textContent).not.toContain("El Matador");
+  });
+
+  it("renders 'No round data' for a fight with empty rounds array", () => {
+    const noRounds: FighterPageData = {
+      ...MOCK_DATA,
+      recentFights: [{ fight: FIGHT, opponent: OPPONENT, rounds: [] }],
+    };
+    render(<FighterPageTemplate data={noRounds} league="ufc" />);
+    expect(screen.getByText(/no round data/i)).toBeInTheDocument();
+  });
+
+  it("FighterAvatar falls back to initials (no src prop)", () => {
+    render(<FighterPageTemplate data={MOCK_DATA} league="ufc" />);
+    // No src on fighters table yet — initials role="img" should be present
+    expect(screen.getByRole("img", { name: "Ilia Topuria" })).toBeInTheDocument();
+  });
+
+  it("has no axe accessibility violations", async () => {
+    const { container } = render(<FighterPageTemplate data={MOCK_DATA} league="ufc" />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe("FighterPageTemplateSkeleton", () => {
+  it("renders without crashing", () => {
+    const { container } = render(<FighterPageTemplateSkeleton />);
+    expect(container.firstChild).toBeTruthy();
+  });
+
+  it("is hidden from assistive technology (aria-hidden)", () => {
+    const { container } = render(<FighterPageTemplateSkeleton />);
+    expect(container.querySelector("[aria-hidden='true']")).toBeInTheDocument();
+  });
+
+  it("contains animate-pulse skeleton blocks", () => {
+    const { container } = render(<FighterPageTemplateSkeleton />);
+    expect(container.querySelector(".animate-pulse")).toBeInTheDocument();
+  });
+});

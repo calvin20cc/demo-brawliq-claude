@@ -1,0 +1,316 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { mockSelectQueue, mockSelectDistinctQueue } = vi.hoisted(() => ({
+  mockSelectQueue: [] as unknown[][],
+  mockSelectDistinctQueue: [] as unknown[][],
+}));
+
+vi.mock("server-only", () => ({}));
+
+vi.mock("next/cache", () => ({
+  cacheTag: vi.fn(),
+  cacheLife: vi.fn(),
+}));
+
+function makeChain(data: unknown[]) {
+  const p = Promise.resolve(data);
+  const chain: Record<string, unknown> = {
+    from: vi.fn(() => chain),
+    innerJoin: vi.fn(() => chain),
+    where: vi.fn(() => chain),
+    limit: vi.fn(() => chain),
+    orderBy: vi.fn(() => chain),
+    groupBy: vi.fn(() => chain),
+    then: (res: Parameters<typeof p.then>[0], rej: Parameters<typeof p.then>[1]) =>
+      p.then(res, rej),
+    catch: p.catch.bind(p),
+    finally: p.finally.bind(p),
+  };
+  return chain;
+}
+
+vi.mock("@/app/lib/db/client", () => ({
+  db: {
+    select: vi.fn(() => makeChain(mockSelectQueue.shift() ?? [])),
+    selectDistinct: vi.fn(() => makeChain(mockSelectDistinctQueue.shift() ?? [])),
+  },
+}));
+
+import { cacheLife, cacheTag } from "next/cache";
+import { getFightPageData, getSitemapFights, getSitemapWeightClasses } from "./fight";
+
+// ── Fixtures ──────────────────────────────────────────────────────────────────
+
+const LEAGUE = {
+  id: "l1",
+  slug: "ufc",
+  name: "UFC",
+  createdAt: new Date(),
+  updatedAt: new Date(),
+};
+const EVENT = {
+  id: "e1",
+  leagueId: "l1",
+  slug: "ufc-300",
+  name: "UFC 300",
+  eventDate: new Date("2025-04-12T23:00:00Z"),
+  location: "Las Vegas, NV",
+  dataSource: "ufcstats",
+  createdAt: new Date(),
+  updatedAt: new Date(),
+};
+const FIGHTER_A = {
+  id: "fa",
+  leagueId: "l1",
+  slug: "alex-pereira",
+  fullName: "Alex Pereira",
+  nickname: null,
+  isActive: true,
+  dataSource: "ufcstats",
+  createdAt: new Date(),
+  updatedAt: new Date(),
+};
+const FIGHTER_B = {
+  id: "fb",
+  leagueId: "l1",
+  slug: "jiri-prochazka",
+  fullName: "Jiri Prochazka",
+  nickname: null,
+  isActive: true,
+  dataSource: "ufcstats",
+  createdAt: new Date(),
+  updatedAt: new Date(),
+};
+const FIGHT = {
+  id: "fi1",
+  leagueId: "l1",
+  eventId: "e1",
+  fighterAId: "fa",
+  fighterBId: "fb",
+  weightClass: "Light Heavyweight",
+  scheduledRounds: 5,
+  boutOrder: 10,
+  status: "completed" as const,
+  winnerId: "fa",
+  method: "KO",
+  endRound: 4,
+  dataSource: "ufcstats",
+  createdAt: new Date(),
+  updatedAt: new Date(),
+};
+const STATS_A = {
+  fighterId: "fa",
+  sigStrikesLanded: 300,
+  sigStrikesAttempted: 500,
+  takedownsLanded: 5,
+  takedownsAttempted: 10,
+  controlTimeSeconds: 120,
+  knockdowns: 8,
+};
+const STATS_B = {
+  fighterId: "fb",
+  sigStrikesLanded: 200,
+  sigStrikesAttempted: 400,
+  takedownsLanded: 3,
+  takedownsAttempted: 8,
+  controlTimeSeconds: 60,
+  knockdowns: 3,
+};
+const COMPLETED_FIGHTS = [
+  { fighterAId: "fa", fighterBId: "fb", winnerId: "fa", method: "KO" },
+  { fighterAId: "fc", fighterBId: "fa", winnerId: "fa", method: "Decision" },
+  { fighterAId: "fa", fighterBId: "fd", winnerId: "fd", method: "Sub" },
+  { fighterAId: "fb", fighterBId: "fe", winnerId: "fb", method: "Decision" },
+];
+
+beforeEach(() => {
+  mockSelectQueue.length = 0;
+  mockSelectDistinctQueue.length = 0;
+  vi.clearAllMocks();
+});
+
+describe("getFightPageData", () => {
+  it("returns null when matchupSlug has no '-vs-' separator", async () => {
+    const result = await getFightPageData("ufc", "ufc-300", "no-separator");
+    expect(result).toBeNull();
+  });
+
+  it("returns null when league not found", async () => {
+    mockSelectQueue.push([]);
+    const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+    expect(result).toBeNull();
+  });
+
+  it("returns null when event not found", async () => {
+    mockSelectQueue.push([LEAGUE], []);
+    const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+    expect(result).toBeNull();
+  });
+
+  it("returns null when fighterA slug absent from batch result", async () => {
+    mockSelectQueue.push([LEAGUE], [EVENT], [FIGHTER_B]);
+    const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+    expect(result).toBeNull();
+  });
+
+  it("returns null when fighterB slug absent from batch result", async () => {
+    mockSelectQueue.push([LEAGUE], [EVENT], [FIGHTER_A]);
+    const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+    expect(result).toBeNull();
+  });
+
+  it("returns null when fight row not found", async () => {
+    mockSelectQueue.push([LEAGUE], [EVENT], [FIGHTER_A, FIGHTER_B], []);
+    const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+    expect(result).toBeNull();
+  });
+
+  it("returns complete FightPageData on happy path", async () => {
+    mockSelectQueue.push(
+      [LEAGUE],
+      [EVENT],
+      [FIGHTER_A, FIGHTER_B],
+      [FIGHT],
+      [STATS_A, STATS_B],
+      COMPLETED_FIGHTS
+    );
+
+    const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+
+    expect(result).not.toBeNull();
+    expect(result!.fight.id).toBe("fi1");
+    expect(result!.event.slug).toBe("ufc-300");
+    expect(result!.league.slug).toBe("ufc");
+
+    // FighterA: wins 2 (won as winner), losses 1
+    expect(result!.fighterA.record.wins).toBe(2);
+    expect(result!.fighterA.record.losses).toBe(1);
+    expect(result!.fighterA.record.draws).toBe(0);
+
+    // FighterB: wins 1, losses 1
+    expect(result!.fighterB.record.wins).toBe(1);
+    expect(result!.fighterB.record.losses).toBe(1);
+
+    // Career stats mapped correctly
+    expect(result!.fighterA.careerStats.sigStrikesLanded).toBe(300);
+    expect(result!.fighterB.careerStats.sigStrikesLanded).toBe(200);
+    expect(result!.fighterA.careerStats.knockdowns).toBe(8);
+  });
+
+  it("falls back to zeroStats when fighter has no rounds rows", async () => {
+    mockSelectQueue.push([LEAGUE], [EVENT], [FIGHTER_A, FIGHTER_B], [FIGHT], [], COMPLETED_FIGHTS);
+
+    const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+    expect(result!.fighterA.careerStats.sigStrikesLanded).toBe(0);
+    expect(result!.fighterB.careerStats.knockdowns).toBe(0);
+  });
+
+  it("calls cacheTag with events and fight fine tag", async () => {
+    mockSelectQueue.push(
+      [LEAGUE],
+      [EVENT],
+      [FIGHTER_A, FIGHTER_B],
+      [FIGHT],
+      [STATS_A, STATS_B],
+      COMPLETED_FIGHTS
+    );
+
+    await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+
+    expect(cacheTag).toHaveBeenCalledWith("events", "fight:ufc-300:alex-pereira-vs-jiri-prochazka");
+  });
+
+  it("calls cacheLife with 'days'", async () => {
+    mockSelectQueue.push(
+      [LEAGUE],
+      [EVENT],
+      [FIGHTER_A, FIGHTER_B],
+      [FIGHT],
+      [STATS_A, STATS_B],
+      COMPLETED_FIGHTS
+    );
+
+    await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+
+    expect(cacheLife).toHaveBeenCalledWith("days");
+  });
+});
+
+// ── getSitemapFights ──────────────────────────────────────────────────────────
+
+const SITEMAP_FIGHT_ROW = {
+  fighterASlug: "alex-pereira",
+  fighterBSlug: "jiri-prochazka",
+  eventSlug: "ufc-300",
+  leagueSlug: "ufc",
+  updatedAt: new Date("2025-04-12T23:00:00Z"),
+};
+
+describe("getSitemapFights", () => {
+  it("returns mapped SitemapFightEntry array", async () => {
+    mockSelectQueue.push([SITEMAP_FIGHT_ROW]);
+    const result = await getSitemapFights();
+    expect(result).toHaveLength(1);
+    expect(result[0]).toEqual(SITEMAP_FIGHT_ROW);
+  });
+
+  it("returns empty array when no fights exist", async () => {
+    mockSelectQueue.push([]);
+    const result = await getSitemapFights();
+    expect(result).toEqual([]);
+  });
+
+  it("calls cacheTag with 'events'", async () => {
+    mockSelectQueue.push([]);
+    await getSitemapFights();
+    expect(cacheTag).toHaveBeenCalledWith("events");
+  });
+
+  it("calls cacheLife with 'days'", async () => {
+    mockSelectQueue.push([]);
+    await getSitemapFights();
+    expect(cacheLife).toHaveBeenCalledWith("days");
+  });
+});
+
+// ── getSitemapWeightClasses ───────────────────────────────────────────────────
+
+describe("getSitemapWeightClasses", () => {
+  it("returns rows with non-null weightClass", async () => {
+    mockSelectDistinctQueue.push([
+      { weightClass: "Light Heavyweight", leagueSlug: "ufc" },
+      { weightClass: "Welterweight", leagueSlug: "ufc" },
+    ]);
+    const result = await getSitemapWeightClasses();
+    expect(result).toHaveLength(2);
+    expect(result[0]).toEqual({ weightClass: "Light Heavyweight", leagueSlug: "ufc" });
+  });
+
+  it("filters out rows where weightClass is null", async () => {
+    mockSelectDistinctQueue.push([
+      { weightClass: null, leagueSlug: "ufc" },
+      { weightClass: "Heavyweight", leagueSlug: "ufc" },
+    ]);
+    const result = await getSitemapWeightClasses();
+    expect(result).toHaveLength(1);
+    expect(result[0]!.weightClass).toBe("Heavyweight");
+  });
+
+  it("returns empty array when no fights have a weight class", async () => {
+    mockSelectDistinctQueue.push([]);
+    const result = await getSitemapWeightClasses();
+    expect(result).toEqual([]);
+  });
+
+  it("calls cacheTag with 'events'", async () => {
+    mockSelectDistinctQueue.push([]);
+    await getSitemapWeightClasses();
+    expect(cacheTag).toHaveBeenCalledWith("events");
+  });
+
+  it("calls cacheLife with 'days'", async () => {
+    mockSelectDistinctQueue.push([]);
+    await getSitemapWeightClasses();
+    expect(cacheLife).toHaveBeenCalledWith("days");
+  });
+});

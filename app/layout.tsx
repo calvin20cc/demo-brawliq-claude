@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Newsreader } from "next/font/google";
 import "./globals.css";
+import { Toaster } from "sonner";
 import { ThemeProvider } from "@/app/components/theme/ThemeProvider";
+import { TopNav } from "@/app/components/nav/TopNav";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -41,7 +43,11 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} ${newsreader.variable} h-full antialiased`}
     >
       <body className="bg-bg text-text font-sans min-h-full flex flex-col">
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <TopNav />
+          <Toaster position="bottom-center" theme="dark" />
+          <div className="flex-1 flex flex-col">{children}</div>
+        </ThemeProvider>
       </body>
     </html>
   );

@@ -1,0 +1,291 @@
+"""Tests for ml_service.training.train."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import numpy as np
+import numpy.typing as npt
+import pandas as pd
+import pytest  # noqa: F401
+
+from ml_service.training.train import (
+    _build_feature_matrix,
+    _chronological_split,
+    _infer_gender,
+    _naive_baseline_accuracy,
+    _reliability_diagram,
+    main,
+)
+
+# ── Shared fixtures ───────────────────────────────────────────────────────────
+
+
+def _make_df(n: int = 20) -> pd.DataFrame:
+    rng = np.random.default_rng(0)
+    return pd.DataFrame(
+        {
+            "fight_id": [str(i) for i in range(n)],
+            "event_date": pd.date_range("2020-01-01", periods=n, freq="ME").strftime(
+                "%Y-%m-%d"
+            ),
+            "weight_class": ["Welterweight"] * n,
+            "label": rng.integers(0, 2, n),
+            "win_pct": rng.uniform(0, 1, n),
+            "b_win_pct": rng.uniform(0, 1, n),
+            "fighter_a_minus_fighter_b_win_pct": rng.uniform(-1, 1, n),
+        }
+    )
+
+
+# ── _naive_baseline_accuracy ──────────────────────────────────────────────────
+
+
+def test_naive_baseline_accuracy_all_correct() -> None:
+    """When A always has higher win_pct and always wins, accuracy = 1.0."""
+    df = pd.DataFrame(
+        {
+            "win_pct": [0.8, 0.7, 0.9],
+            "b_win_pct": [0.2, 0.3, 0.1],
+            "label": [1, 1, 1],
+        }
+    )
+    assert _naive_baseline_accuracy(df) == pytest.approx(1.0)
+
+
+def test_naive_baseline_accuracy_all_wrong() -> None:
+    """When A always has higher win_pct but B always wins, accuracy = 0.0."""
+    df = pd.DataFrame(
+        {
+            "win_pct": [0.8, 0.7, 0.9],
+            "b_win_pct": [0.2, 0.3, 0.1],
+            "label": [0, 0, 0],
+        }
+    )
+    assert _naive_baseline_accuracy(df) == pytest.approx(0.0)
+
+
+def test_naive_baseline_accuracy_tie_predicts_zero() -> None:
+    """Equal win_pct → predict 0; correct only when label == 0."""
+    df = pd.DataFrame(
+        {
+            "win_pct": [0.5, 0.5],
+            "b_win_pct": [0.5, 0.5],
+            "label": [0, 1],
+        }
+    )
+    assert _naive_baseline_accuracy(df) == pytest.approx(0.5)
+
+
+def test_naive_baseline_accuracy_nan_treated_as_zero() -> None:
+    """NaN win_pct/b_win_pct are filled with 0 before comparison."""
+    df = pd.DataFrame(
+        {
+            "win_pct": [float("nan"), 0.8],
+            "b_win_pct": [0.5, float("nan")],
+            # NaN vs 0.5: 0 > 0.5 = False → predict 0, label 0 ✓
+            # 0.8 vs NaN: 0.8 > 0 = True → predict 1, label 1 ✓
+            "label": [0, 1],
+        }
+    )
+    assert _naive_baseline_accuracy(df) == pytest.approx(1.0)
+
+
+# ── _chronological_split ──────────────────────────────────────────────────────
+
+
+def test_chronological_split_correct_partition() -> None:
+    df = pd.DataFrame(
+        {
+            "fight_id": ["a", "b", "c", "d"],
+            "event_date": ["2023-06-01", "2023-12-31", "2024-01-01", "2024-06-01"],
+            "label": [1, 0, 1, 0],
+        }
+    )
+    train, test = _chronological_split(df, date(2024, 1, 1))
+    assert list(train["event_date"]) == ["2023-06-01", "2023-12-31"]
+    assert list(test["event_date"]) == ["2024-01-01", "2024-06-01"]
+
+
+def test_chronological_split_both_non_empty() -> None:
+    df = _make_df(20)
+    train, test = _chronological_split(df, date(2021, 1, 1))
+    assert len(train) > 0
+    assert len(test) > 0
+
+
+def test_chronological_split_empty_test_raises() -> None:
+    df = pd.DataFrame(
+        {
+            "fight_id": ["a", "b"],
+            "event_date": ["2020-01-01", "2020-06-01"],
+            "label": [1, 0],
+        }
+    )
+    with pytest.raises(ValueError, match="Test set empty"):
+        _chronological_split(df, date(2025, 1, 1))
+
+
+def test_chronological_split_empty_train_raises() -> None:
+    df = pd.DataFrame(
+        {
+            "fight_id": ["a", "b"],
+            "event_date": ["2025-01-01", "2025-06-01"],
+            "label": [1, 0],
+        }
+    )
+    with pytest.raises(ValueError, match="Train set empty"):
+        _chronological_split(df, date(2024, 1, 1))
+
+
+# ── _infer_gender ─────────────────────────────────────────────────────────────
+
+
+def test_infer_gender_womens_division() -> None:
+    assert _infer_gender("Women's Strawweight") == "women"
+
+
+def test_infer_gender_mens_division() -> None:
+    assert _infer_gender("Welterweight") == "men"
+
+
+def test_infer_gender_empty_string() -> None:
+    assert _infer_gender("") == "men"
+
+
+# ── _build_feature_matrix ────────────────────────────────────────────────────
+
+
+def test_build_feature_matrix_correct_shape() -> None:
+    df = _make_df(10)
+    X, y, cols = _build_feature_matrix(df, ["win_pct"])
+    # 3 columns: win_pct, b_win_pct, fighter_a_minus_fighter_b_win_pct
+    assert X.shape == (10, 3)
+    assert y.shape == (10,)
+    assert cols == ["win_pct", "b_win_pct", "fighter_a_minus_fighter_b_win_pct"]
+
+
+def test_build_feature_matrix_drops_nan_rows() -> None:
+    df = _make_df(10)
+    df.loc[0, "win_pct"] = float("nan")
+    X, y, cols = _build_feature_matrix(df, ["win_pct"])
+    assert X.shape[0] == 9
+
+
+def test_build_feature_matrix_no_nan_all_retained() -> None:
+    df = _make_df(10)
+    X, y, cols = _build_feature_matrix(df, ["win_pct"])
+    assert X.shape[0] == 10
+
+
+def test_build_feature_matrix_skips_missing_columns() -> None:
+    """Columns not in the DataFrame are silently skipped."""
+    df = _make_df(5)
+    # "missing_feat" has no corresponding columns in df
+    X, y, cols = _build_feature_matrix(df, ["win_pct", "missing_feat"])
+    assert "missing_feat" not in cols
+    assert X.shape[1] == 3  # only the win_pct trio
+
+
+# ── _reliability_diagram ─────────────────────────────────────────────────────
+
+
+def test_reliability_diagram_structure() -> None:
+    rng = np.random.default_rng(42)
+    n = 100
+    y_true = rng.integers(0, 2, n).astype(np.float64)
+    y_prob = rng.uniform(0.01, 0.99, n).astype(np.float64)
+    result = _reliability_diagram(y_true, y_prob, n_bins=5)
+    assert isinstance(result, list)
+    assert len(result) > 0
+    for b in result:
+        assert "predicted_mean" in b
+        assert "realized_rate" in b
+        assert 0.0 <= b["predicted_mean"] <= 1.0
+        assert 0.0 <= b["realized_rate"] <= 1.0
+
+
+def test_reliability_diagram_values_are_floats() -> None:
+    rng = np.random.default_rng(7)
+    y_true = rng.integers(0, 2, 80).astype(np.float64)
+    y_prob = rng.uniform(0.05, 0.95, 80).astype(np.float64)
+    result = _reliability_diagram(y_true, y_prob, n_bins=4)
+    for b in result:
+        assert isinstance(b["predicted_mean"], float)
+        assert isinstance(b["realized_rate"], float)
+
+
+# ── Launch gate ───────────────────────────────────────────────────────────────
+
+
+class _AlwaysZeroClassifier:
+    """Stub classifier that always predicts class 0 — forces gate failure."""
+
+    def __init__(self) -> None:
+        self.feature_importances_: npt.NDArray[np.float64] = np.array(
+            [1.0, 0.5, 0.3], dtype=np.float64
+        )
+
+    def predict(self, X: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+        return np.zeros(len(X), dtype=np.float64)
+
+    def predict_proba(self, X: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+        return np.column_stack([np.ones(len(X)), np.zeros(len(X))]).astype(np.float64)
+
+
+def _gate_dataset() -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Dataset where naive accuracy = 1.0 on the test set (A always wins)."""
+    n_train, n_test = 30, 20
+    n = n_train + n_test
+    df = pd.DataFrame(
+        {
+            "fight_id": [str(i) for i in range(n)],
+            "event_date": ["2022-01-01"] * n_train + ["2024-06-01"] * n_test,
+            "weight_class": ["Welterweight"] * n,
+            "label": [1] * n,
+            "win_pct": [0.9] * n,
+            "b_win_pct": [0.1] * n,
+            "fighter_a_minus_fighter_b_win_pct": [0.8] * n,
+        }
+    )
+    manifest: dict[str, Any] = {
+        "feature_schema": ["win_pct"],
+        "dataset_content_hash": "abc123",
+        "row_count": n,
+        "start_date": "2022-01-01",
+        "end_date": "2024-06-01",
+    }
+    return df, manifest
+
+
+def test_launch_gate_fires_when_primary_does_not_beat_naive() -> None:
+    """main() returns 1 when XGBoost accuracy − naive accuracy < 5pp."""
+    df, manifest = _gate_dataset()
+
+    mock_settings = MagicMock()
+    mock_settings.ml_dataset_output_dir = "."
+    mock_settings.ml_model_artifact_dir = "."
+    mock_settings.ml_model_storage_bucket = "model-artifacts"
+
+    # LR pipeline stub — also predicts 0 (doesn't affect gate, just needs valid shape)
+    mock_lr: MagicMock = MagicMock()
+    mock_lr.predict.side_effect = lambda X: np.zeros(len(X), dtype=np.float64)
+    mock_lr.predict_proba.side_effect = lambda X: np.column_stack(
+        [np.ones(len(X)), np.zeros(len(X))]
+    ).astype(np.float64)
+
+    with (
+        patch("ml_service.training.train.get_settings", return_value=mock_settings),
+        patch("ml_service.training.train.init_observability"),
+        patch("ml_service.training.train._load_dataset", return_value=(df, manifest)),
+        patch("ml_service.training.train._train_logistic", return_value=mock_lr),
+        patch(
+            "ml_service.training.train._train_xgboost",
+            return_value=_AlwaysZeroClassifier(),
+        ),
+    ):
+        result = main(["--dataset", "test_run", "--no-upload"])
+
+    assert result == 1

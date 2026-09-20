@@ -97,6 +97,10 @@ class UFCStatsSource(IngestSource):
     ) -> int:
         if not bout.fighter_a_uid or not bout.fighter_b_uid:
             raise ValueError(f"bout missing fighter ids: {bout.fight_url}")
+        if bout.fighter_a_uid == bout.fighter_b_uid:
+            raise ValueError(
+                f"bout has identical fighter uids ({bout.fighter_a_uid!r}): {bout.fight_url}"
+            )
 
         written = 0
         a_id, a_slug, a_new = self._ensure_fighter(
@@ -137,6 +141,14 @@ class UFCStatsSource(IngestSource):
         )
         written += 1
 
+        for r in fight.rounds:
+            if r.fighter_uid not in by_uid:
+                self._log.warning(
+                    "round_unknown_fighter",
+                    fight_url=bout.fight_url,
+                    fighter_uid=r.fighter_uid,
+                    round_number=r.round_number,
+                )
         round_rows = [
             (by_uid[r.fighter_uid][0], r)
             for r in fight.rounds

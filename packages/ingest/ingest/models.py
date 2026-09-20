@@ -34,6 +34,7 @@ class ParsedFighter(_Record):
     slug: str
     full_name: str
     nickname: str | None = None
+    stance: str | None = None
     is_active: bool = True
 
 

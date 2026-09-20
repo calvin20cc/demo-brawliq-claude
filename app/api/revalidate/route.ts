@@ -8,7 +8,9 @@ import { z } from "zod";
 import { db } from "@/app/lib/db/client";
 import { revalidateIdempotencyKeys } from "@/app/lib/db/schema";
 
-export const dynamic = "force-dynamic";
+// `export const dynamic = "force-dynamic"` was removed: it is incompatible with
+// nextConfig.cacheComponents = true (enabled in Story 1.10). POST handlers are
+// inherently dynamic (they read the request body) and do not need this export.
 
 const RequestSchema = z
   .object({
@@ -60,15 +62,22 @@ export async function POST(request: Request): Promise<Response> {
 
   const idempotencyKey = request.headers.get("idempotency-key");
   if (idempotencyKey) {
-    const now = new Date();
-    await db.delete(revalidateIdempotencyKeys).where(lt(revalidateIdempotencyKeys.expiresAt, now));
+    let inserted: { id: string }[];
+    try {
+      const now = new Date();
+      await db
+        .delete(revalidateIdempotencyKeys)
+        .where(lt(revalidateIdempotencyKeys.expiresAt, now));
 
-    const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-    const inserted = await db
-      .insert(revalidateIdempotencyKeys)
-      .values({ key: idempotencyKey, expiresAt })
-      .onConflictDoNothing()
-      .returning({ id: revalidateIdempotencyKeys.id });
+      const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+      inserted = await db
+        .insert(revalidateIdempotencyKeys)
+        .values({ key: idempotencyKey, expiresAt })
+        .onConflictDoNothing()
+        .returning({ id: revalidateIdempotencyKeys.id });
+    } catch {
+      return problem(503, "Service Unavailable", "Idempotency store temporarily unavailable.");
+    }
 
     if (inserted.length === 0) {
       return Response.json({ revalidated: false, reason: "duplicate" });

@@ -106,17 +106,18 @@ def main(argv: list[str] | None = None) -> int:
 
     source_cls = SOURCES[args.source]
     http_client = build_http_client(settings.ingest_user_agent)
-    repo = IngestRepository(get_db())
-
+    db_client = get_db()
+    repo = IngestRepository(db_client)
     run_id = repo.start_run(args.source)
     records = 0
+    target_errors = 0
     status = "success"
     error: str | None = None
     try:
         source = source_cls(
             http_client=http_client,
             # We only use the ``from_`` slice; cast to our minimal protocol.
-            storage_client=cast(StorageClient, get_db().storage),
+            storage_client=cast(StorageClient, db_client.storage),
             bucket=settings.raw_scrapes_bucket,
             rate_limiter=RateLimiter(settings.ingest_rate_limit_rps),
             logger=log,
@@ -125,6 +126,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 records += source.process(target, repo)
             except Exception as exc:  # one bad target must not abort the whole run
+                target_errors += 1
                 log.error("ingest_target_failed", url=target.url, error=repr(exc))
                 sentry_sdk.capture_exception(exc)
     except Exception as exc:  # systemic failure (discovery / connectivity)
@@ -132,11 +134,25 @@ def main(argv: list[str] | None = None) -> int:
         error = repr(exc)
         log.error("ingest_run_error", source=args.source, error=error)
         sentry_sdk.capture_exception(exc)
+    else:
+        # All targets were attempted but every one failed — treat as failed so
+        # monitoring alerts fire and the ingest_runs row tells the truth.
+        if target_errors > 0 and records == 0:
+            status = "failed"
+            error = f"all {target_errors} target(s) failed; 0 records written"
+            log.error("ingest_all_targets_failed", target_errors=target_errors)
     finally:
-        repo.finish_run(run_id, status=status, records_processed=records, error=error)
-        http_client.close()
+        try:
+            repo.finish_run(run_id, status=status, records_processed=records, error=error)
+        except Exception as exc:
+            log.error("ingest_finish_run_failed", error=repr(exc))
+            sentry_sdk.capture_exception(exc)
+        try:
+            http_client.close()
+        except Exception:
+            pass
         if (
-            status == "success"
+            records > 0
             and settings.revalidate_url
             and settings.revalidate_secret
         ):

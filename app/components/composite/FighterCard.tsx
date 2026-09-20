@@ -16,7 +16,7 @@ export type FighterCardVariant = "list-row" | "grid-card";
 
 export interface FighterCardProps {
   name: string;
-  record: string;
+  record?: string;
   keyStat?: { label: string; value: string | number };
   avatarSrc?: string;
   variant: FighterCardVariant;
@@ -60,7 +60,7 @@ export function FighterCard({
         >
           {name}
         </span>
-        <span className="text-text-muted text-body-sm tabular-nums">{record}</span>
+        {record && <span className="text-text-muted text-body-sm tabular-nums">{record}</span>}
       </div>
       {keyStat && (
         <div className={cn("flex flex-col", isList ? "ml-auto text-right" : "items-center")}>
