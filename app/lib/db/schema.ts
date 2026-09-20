@@ -240,6 +240,32 @@ export const revalidateIdempotencyKeys = pgTable(
   ]
 );
 
+// Per-bucket calibration data written by ml_service.training.calibrate after Story 4.3.b.
+// One row per (model_version × weight_class × gender × probability bin).
+// No league_id/data_source — ML output, same provenance category as predictions.
+export const modelCalibration = pgTable(
+  "model_calibration",
+  {
+    ...baseColumns,
+    // Semver-style version matching the predictor artifact (e.g. "predictor-<run-id>").
+    modelVersion: text("model_version").notNull(),
+    weightClass: text("weight_class").notNull(),
+    gender: text("gender").notNull(),
+    // Bin boundaries in probability space (e.g. 0.5 / 0.6 for the 50–60% bin).
+    binMin: doublePrecision("bin_min").notNull(),
+    binMax: doublePrecision("bin_max").notNull(),
+    // Mean of model's predicted probabilities within this bucket.
+    predictedMean: doublePrecision("predicted_mean").notNull(),
+    // Fraction of fights actually won by fighter A in this bucket.
+    realizedRate: doublePrecision("realized_rate").notNull(),
+    sampleSize: integer("sample_size").notNull(),
+  },
+  (t) => [
+    index("idx_model_calibration_model_version").on(t.modelVersion),
+    index("idx_model_calibration_weight_class_gender").on(t.weightClass, t.gender),
+  ]
+);
+
 // Columns per AR9. `timestamp` is the event time; created_at/updated_at satisfy AC#3.
 export const auditLog = pgTable("audit_log", {
   ...baseColumns,

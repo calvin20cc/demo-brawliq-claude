@@ -6,26 +6,104 @@ Start locally:
 
 from __future__ import annotations
 
+import io
+import json
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
+import joblib
 import sentry_sdk
 import structlog
 from fastapi import FastAPI, Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
-from .config import get_settings
+from .config import Settings, get_settings
+from .db import get_db
 from .observability import SERVICE_NAME, init_observability
 from .schemas import HealthResponse
+
+log = structlog.get_logger(__name__)
+
+
+# ── Model loader ──────────────────────────────────────────────────────────────
+
+
+def _load_model(settings: Settings) -> tuple[Any, dict[str, Any]]:
+    """Download the active model artifact from Supabase Storage and load it.
+
+    If ACTIVE_MODEL_PATH is set, that specific artifact is loaded.
+    Otherwise, the most recently created .joblib file in the bucket is used.
+
+    Raises RuntimeError if no artifact is found or loading fails.
+    """
+    db = get_db()
+    bucket = settings.ml_model_storage_bucket
+
+    if settings.active_model_path:
+        artifact_name = settings.active_model_path
+    else:
+        files: list[dict[str, Any]] = db.storage.from_(bucket).list() or []
+        joblib_files = [f for f in files if str(f.get("name", "")).endswith(".joblib")]
+        if not joblib_files:
+            raise RuntimeError(
+                f"No .joblib artifacts found in Storage bucket '{bucket}'. "
+                "Run 'make train-and-publish' first or set ACTIVE_MODEL_PATH."
+            )
+        # Sort by created_at desc; fall back to name sort for determinism
+        joblib_files.sort(
+            key=lambda f: (f.get("created_at") or f.get("name", "")),
+            reverse=True,
+        )
+        artifact_name = str(joblib_files[0]["name"])
+
+    log.info("loading_model_artifact", name=artifact_name, bucket=bucket)
+
+    artifact_bytes: bytes = db.storage.from_(bucket).download(artifact_name)
+    if isinstance(artifact_bytes, str):
+        artifact_bytes = artifact_bytes.encode("latin-1")
+    model: Any = joblib.load(io.BytesIO(artifact_bytes))
+
+    # Load companion metadata JSON (same stem + .metadata.json)
+    stem = artifact_name.removesuffix(".joblib")
+    metadata_name = f"{stem}.metadata.json"
+    try:
+        metadata_bytes: bytes = db.storage.from_(bucket).download(metadata_name)
+        if isinstance(metadata_bytes, str):
+            metadata_bytes = metadata_bytes.encode("latin-1")
+        metadata: dict[str, Any] = json.loads(metadata_bytes)
+    except Exception:
+        log.warning("metadata_not_found_using_fallback", name=metadata_name)
+        metadata = {"model_version": stem, "feature_list": []}
+
+    log.info("model_loaded", version=metadata.get("model_version", stem))
+    return model, metadata
+
+
+# ── Lifespan ──────────────────────────────────────────────────────────────────
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Initialize observability on startup."""
-    init_observability(get_settings())
+    settings = get_settings()
+    init_observability(settings)
+
+    try:
+        model, metadata = _load_model(settings)
+    except Exception as exc:
+        log.error("model_load_failed_fatal", error=repr(exc))
+        raise SystemExit(1) from exc
+
+    app.state.model = model
+    app.state.model_metadata = metadata
+
     yield
+
     sentry_sdk.flush(timeout=2)
+
+
+# ── App ───────────────────────────────────────────────────────────────────────
 
 
 app = FastAPI(

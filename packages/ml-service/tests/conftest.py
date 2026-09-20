@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+from typing import Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 from starlette.testclient import TestClient
@@ -10,6 +12,14 @@ from starlette.testclient import TestClient
 from ml_service.api import app
 from ml_service.config import get_settings
 from ml_service.db import clear_db_cache
+
+
+@pytest.fixture(autouse=True)
+def _test_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set required env vars for every test so Settings validation passes."""
+    monkeypatch.setenv("BRAWLIQ_ENV", "local")
+    monkeypatch.setenv("SUPABASE_URL", "https://test.supabase.co")
+    monkeypatch.setenv("SUPABASE_SECRET_KEY", "test-secret-key")
 
 
 @pytest.fixture(autouse=True)
@@ -29,5 +39,10 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient, None, None]
     monkeypatch.setenv("SUPABASE_URL", "https://test.supabase.co")
     monkeypatch.setenv("SUPABASE_SECRET_KEY", "test-secret-key")
     get_settings.cache_clear()
-    with TestClient(app) as c:
+    mock_model: Any = MagicMock()
+    mock_metadata: dict[str, Any] = {"model_version": "test-v0", "feature_list": []}
+    with (
+        patch("ml_service.api._load_model", return_value=(mock_model, mock_metadata)),
+        TestClient(app) as c,
+    ):
         yield c

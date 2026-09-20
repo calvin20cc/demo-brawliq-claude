@@ -467,6 +467,18 @@ def _upload_to_storage(
         )
     log.info("artifact_uploaded", bucket=bucket, path=storage_path)
 
+    # Upload companion metadata JSON so inference startup can resolve feature_list
+    metadata_path = artifact_path.parent / f"predictor-{run_id}.metadata.json"
+    if metadata_path.exists():
+        metadata_storage_path = f"predictor-{run_id}.metadata.json"
+        with metadata_path.open("rb") as f:
+            db.storage.from_(bucket).upload(
+                path=metadata_storage_path,
+                file=f,
+                file_options={"content-type": "application/json", "upsert": "true"},
+            )
+        log.info("metadata_uploaded", bucket=bucket, path=metadata_storage_path)
+
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 

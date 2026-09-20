@@ -23,6 +23,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.2",
+    "pytest-benchmark>=4.0",
     "httpx>=0.28",
     "ruff>=0.5",
     "black>=24.4",

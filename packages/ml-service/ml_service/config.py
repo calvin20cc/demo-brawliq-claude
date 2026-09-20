@@ -29,6 +29,16 @@ class Settings(BaseSettings):
     ml_model_artifact_dir: str = "ml_service/models/artifacts"
     ml_model_storage_bucket: str = "model-artifacts"
 
+    active_model_path: str | None = None
+    """Storage artifact path override (e.g. 'predictor-train_20240601_120000.joblib').
+    If None the startup loader picks the latest artifact by created_at timestamp."""
+
+    confidence_threshold_low: float = 0.45
+    confidence_threshold_high: float = 0.55
+    variance_threshold: float = 0.10
+    """Absolute gap between raw_probability and calibrated_probability above which
+    confident=False is triggered regardless of the probability band."""
+
 
 @lru_cache
 def get_settings() -> Settings:
