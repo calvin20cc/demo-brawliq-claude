@@ -1,0 +1,209 @@
+"""POST /webhooks/fights — Supabase fights INSERT webhook listener."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import secrets
+import time
+from typing import Any
+from uuid import UUID
+
+import structlog
+from fastapi import APIRouter, BackgroundTasks, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from ml_service.config import get_settings
+from ml_service.db import get_db
+from ml_service.models import InsufficientHistoryError, compute_bin_min, predict
+from ml_service.services.revalidator import revalidate_predictions
+
+log = structlog.get_logger(__name__)
+router = APIRouter()
+
+
+# ── Shared prediction helper ──────────────────────────────────────────────────
+
+
+def _generate_and_store_prediction(
+    fight_id: UUID,
+    model: Any,
+    metadata: dict[str, Any],
+) -> None:
+    """Predict, upsert, and revalidate. Safe to call multiple times (idempotent)."""
+    log_ctx = log.bind(fight_id=str(fight_id))
+    try:
+        result = predict(fight_id, model=model, metadata=metadata)
+    except InsufficientHistoryError as exc:
+        log_ctx.warning("prediction_skipped_insufficient_history", reason=str(exc))
+        return
+    except Exception as exc:
+        log_ctx.error("prediction_failed", error=repr(exc))
+        return
+
+    # Derive calibration_bucket
+    db = get_db()
+    fight_row_result = (
+        db.table("fights")
+        .select("weight_class")
+        .eq("id", str(fight_id))
+        .maybe_single()
+        .execute()
+    )
+    fight_data = fight_row_result.data if fight_row_result else None  # type: ignore[union-attr]
+    weight_class = str((fight_data or {}).get("weight_class") or "")
+    gender = "women" if "Women's" in weight_class else "men"
+    bin_min = compute_bin_min(min(result.raw_probability, 0.9))
+    calibration_bucket = f"{weight_class}:{gender}:{bin_min:.1f}"
+
+    band = {"low": result.confidence_band.low, "high": result.confidence_band.high}
+
+    # Derive one_line from top SHAP contribution
+    one_line: str | None = None
+    if result.top_contributions:
+        top = result.top_contributions[0]
+        direction = "Edge" if top.signed_contribution > 0 else "Deficit"
+        readable = top.feature_name.replace("fighter_a_minus_fighter_b_", "").replace(
+            "_", " "
+        )
+        one_line = f"{direction} in {readable}"
+
+    db.table("predictions").upsert(
+        {
+            "fight_id": str(fight_id),
+            "prob_fighter_a": result.calibrated_probability,
+            "confidence_band": json.dumps(band),
+            "confident": result.confident,
+            "one_line": one_line,
+            "model_version": result.model_version,
+            "generated_at": result.generated_at.isoformat(),
+            "calibration_bucket": calibration_bucket,
+        },
+        on_conflict="fight_id,model_version",
+    ).execute()
+
+    log_ctx.info("prediction_stored", model_version=result.model_version)
+    revalidate_predictions(str(fight_id), result.model_version)
+
+
+# ── HMAC validation ───────────────────────────────────────────────────────────
+
+
+def _verify_hmac(raw_body: str, auth_header: str | None, secret: str) -> bool:
+    if not auth_header:
+        return False
+    parts = auth_header.split()
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        return False
+    token_parts = parts[1].split(".", 1)
+    if len(token_parts) != 2:
+        return False
+    ts_str, sig = token_parts
+    try:
+        ts = int(ts_str)
+    except ValueError:
+        return False
+    if abs(time.time() - ts) > 60:
+        return False
+    expected = hmac.new(
+        secret.encode(),
+        f"{ts_str}.{raw_body}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    try:
+        return secrets.compare_digest(sig, expected)
+    except Exception:
+        return False
+
+
+# ── Webhook payload schema ────────────────────────────────────────────────────
+
+
+class FightsWebhookPayload(BaseModel):
+    """Supabase database webhook payload shape for INSERT events."""
+
+    type: str
+    table: str
+    record: dict[str, Any]
+    schema_: str = "public"
+    old_record: dict[str, Any] | None = None
+
+    model_config = {"populate_by_name": True}
+
+
+# ── Endpoint ──────────────────────────────────────────────────────────────────
+
+
+@router.post(
+    "/webhooks/fights",
+    status_code=202,
+    tags=["webhooks"],
+)
+async def fights_webhook(
+    request: Request,
+    background_tasks: BackgroundTasks,
+) -> JSONResponse:
+    raw_body = (await request.body()).decode()
+    settings = get_settings()
+
+    if settings.webhook_secret is not None:
+        auth = request.headers.get("Authorization")
+        if not _verify_hmac(raw_body, auth, settings.webhook_secret):
+            return JSONResponse(
+                status_code=401,
+                content={
+                    "type": "https://brawliq.com/errors/http-401",
+                    "title": "Unauthorized",
+                    "status": 401,
+                    "detail": "Invalid or expired webhook signature.",
+                },
+            )
+
+    try:
+        payload = FightsWebhookPayload.model_validate_json(raw_body)
+    except Exception as exc:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "type": "https://brawliq.com/errors/validation",
+                "title": "Bad Request",
+                "status": 400,
+                "detail": f"Invalid webhook payload: {exc}",
+            },
+        )
+
+    if payload.type != "INSERT" or payload.table != "fights":
+        return JSONResponse(
+            status_code=202,
+            content={"queued": False, "reason": "not_an_insert"},
+        )
+
+    fight_id_str = payload.record.get("id")
+    if not fight_id_str:
+        return JSONResponse(
+            status_code=202,
+            content={"queued": False, "reason": "no_fight_id"},
+        )
+
+    try:
+        fight_id = UUID(str(fight_id_str))
+    except ValueError:
+        return JSONResponse(
+            status_code=202,
+            content={"queued": False, "reason": "invalid_uuid"},
+        )
+
+    background_tasks.add_task(
+        _generate_and_store_prediction,
+        fight_id=fight_id,
+        model=request.app.state.model,
+        metadata=request.app.state.model_metadata,
+    )
+
+    log.info("webhook_fight_queued", fight_id=str(fight_id))
+    return JSONResponse(
+        status_code=202,
+        content={"queued": True, "fightId": str(fight_id)},
+    )

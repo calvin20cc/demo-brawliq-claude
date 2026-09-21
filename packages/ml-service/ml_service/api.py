@@ -6,6 +6,8 @@ Start locally:
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import io
 import json
 import uuid
@@ -26,8 +28,10 @@ from .config import Settings, get_settings
 from .db import get_db
 from .models import InsufficientHistoryError
 from .observability import SERVICE_NAME, init_observability
+from .poll import run_prediction_poll
 from .routers.calibration import router as calibration_router
 from .routers.predict import router as predict_router
+from .routers.webhooks import router as webhooks_router
 from .schemas import HealthResponse
 
 log = structlog.get_logger(__name__)
@@ -104,7 +108,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.model = model
     app.state.model_metadata = metadata
 
+    poll_task = asyncio.create_task(run_prediction_poll(model=model, metadata=metadata))
+
     yield
+
+    poll_task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await poll_task
 
     sentry_sdk.flush(timeout=2)
 
@@ -185,6 +195,7 @@ async def value_error_handler(request: Request, exc: ValueError) -> JSONResponse
 
 app.include_router(predict_router)
 app.include_router(calibration_router)
+app.include_router(webhooks_router)
 
 
 class RequestIdMiddleware(BaseHTTPMiddleware):

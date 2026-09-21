@@ -43,6 +43,18 @@ class Settings(BaseSettings):
     """Internal API key checked on /v1/* routes.
     If None (local dev), auth check is skipped."""
 
+    webhook_secret: str | None = None
+    """HMAC secret for validating incoming Supabase /webhooks/fights requests.
+    If None (local dev), HMAC check is skipped."""
+
+    revalidate_secret: str | None = None
+    """HMAC secret for signing outgoing /api/revalidate calls.
+    If None, revalidation is skipped."""
+
+    web_base_url: str | None = None
+    """Base URL of the Next.js app (e.g. 'https://brawliq.com').
+    If None, revalidation is skipped."""
+
 
 @lru_cache
 def get_settings() -> Settings:

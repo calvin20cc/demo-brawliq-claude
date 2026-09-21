@@ -14,11 +14,11 @@ from ml_service.models.predictor import (
     FeatureContribution,
     PredictionResult,
     _build_inference_vector,
-    compute_bin_min,
     _compute_shap_contributions,
     _fill_opponent_prior_win_pct,
     _get_base_model,
     _lookup_calibration,
+    compute_bin_min,
     predict,
 )
 from ml_service.training.features import (
