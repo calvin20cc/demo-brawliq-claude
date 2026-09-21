@@ -1,6 +1,6 @@
 # Story 4.7: Integrate Predictions into FightHero on Fight Pages
 
-**Status:** ready-for-dev
+**Status:** review
 **Epic:** 4 — ML Predictions & Trust Layer
 **Story Key:** 4-7-integrate-predictions-into-fighthero-on-fight-pages
 
@@ -32,7 +32,7 @@ And neither `PredictionWhy` nor `CalibrationLine` renders
 **AC3 — Graceful degradation when no prediction exists**
 Given no `predictions` row exists for this fight (ML never ran or is down)
 When I navigate to the fight page
-Then `PredictionBar` renders as a placeholder (no `probability` prop → aria-label `"Prediction coming with the ML rollout."`)
+Then `PredictionBar` renders as a placeholder (no `probability` prop -> aria-label `"Prediction coming with the ML rollout."`)
 And `PredictionWhy` does not render
 And `CalibrationLine` does not render
 And the page renders successfully — no synchronous ML service call is made
@@ -61,43 +61,43 @@ Then 549 + N tests pass (N = new tests added by this story)
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Extend types in `app/lib/db/queries/fight.ts`
-  - [ ] 1a. Add `PredictionData` interface: `{ probFighterA: number; confident: boolean; oneLine: string | null; modelVersion: string; calibrationBucket: string; }`
-  - [ ] 1b. Add `CalibrationData` interface: `{ realizedRate: number; sampleSize: number; }`
-  - [ ] 1c. Add `prediction: PredictionData | null` and `calibration: CalibrationData | null` as optional fields to `FightPageData`
+- [x] Task 1: Extend types in `app/lib/db/queries/fight.ts`
+  - [x] 1a. Add `PredictionData` interface: `{ probFighterA: number; confident: boolean; oneLine: string | null; modelVersion: string; calibrationBucket: string; }`
+  - [x] 1b. Add `CalibrationData` interface: `{ realizedRate: number; sampleSize: number; }`
+  - [x] 1c. Add `prediction: PredictionData | null` and `calibration: CalibrationData | null` to `FightPageData`
 
-- [ ] Task 2: Extend `getFightPageData()` to query prediction and calibration rows
-  - [ ] 2a. Import `predictions`, `modelCalibration` from `@/app/lib/db/schema`; import `desc` from `drizzle-orm`
-  - [ ] 2b. After resolving `fightRow`, query `predictions` WHERE `fightId = fightRow.id` ORDER BY `generatedAt DESC` LIMIT 1 (latest prediction)
-  - [ ] 2c. If prediction found, query `modelCalibration` WHERE `modelVersion = prediction.modelVersion AND weightClass = fightRow.weightClass` LIMIT 1
-  - [ ] 2d. Add `"predictions"` to the existing `cacheTag(...)` call
-  - [ ] 2e. Return `prediction: predictionRow ?? null` and `calibration: calibrationRow ?? null` in the return object
+- [x] Task 2: Extend `getFightPageData()` to query prediction and calibration rows
+  - [x] 2a. Import `predictions`, `modelCalibration` from `@/app/lib/db/schema`; import `desc` from `drizzle-orm`
+  - [x] 2b. After resolving `fightRow`, query `predictions` WHERE `fightId = fightRow.id` ORDER BY `generatedAt DESC` LIMIT 1 (latest prediction)
+  - [x] 2c. If prediction found, query `modelCalibration` WHERE `modelVersion = prediction.modelVersion AND weightClass = fightRow.weightClass` LIMIT 1
+  - [x] 2d. Add `"predictions"` to the existing `cacheTag(...)` call
+  - [x] 2e. Return `prediction: predictionRow ?? null` and `calibration: calibrationRow ?? null` in the return object
 
-- [ ] Task 3: Update `FightHero` in `app/components/templates/FightPageTemplate.tsx`
-  - [ ] 3a. Import `PredictionWhy` and `CalibrationLine` from their atomic paths
-  - [ ] 3b. Destructure `prediction` and `calibration` from `data` inside `FightHero`
-  - [ ] 3c. Derive `probability` and `favoredFighterName` from `prediction.probFighterA` when prediction is present (probA >= 0.5 → probability = probA, name = fighterA.fullName; else probability = 1 − probA, name = fighterB.fullName)
-  - [ ] 3d. Parse `prediction.calibrationBucket` string (format `"lo-hi"` e.g. `"0.50-0.55"`) into `confidenceLow`/`confidenceHigh` using a pure helper — if unparseable, pass neither prop
-  - [ ] 3e. Replace `<PredictionBar variant="large" />` (no props) with real props: `probability`, `favoredFighterName`, `confidenceLow`, `confidenceHigh`, `confident`
-  - [ ] 3f. Below PredictionBar, render `<PredictionWhy text={prediction?.oneLine} />` — guarded: only when `prediction?.confident !== false`
-  - [ ] 3g. Below PredictionWhy, render `<CalibrationLine subset={fight.weightClass ?? undefined} realizedRate={calibration?.realizedRate} sampleSize={calibration?.sampleSize} />` — guarded: only when `prediction?.confident !== false`
+- [x] Task 3: Update `FightHero` in `app/components/templates/FightPageTemplate.tsx`
+  - [x] 3a. Import `PredictionWhy` and `CalibrationLine` from their atomic paths
+  - [x] 3b. Destructure `prediction` and `calibration` from `data` inside `FightHero`
+  - [x] 3c. Derive `probability` and `favoredFighterName` from `prediction.probFighterA` when prediction is present (probA >= 0.5 -> probability = probA, name = fighterA.fullName; else probability = 1 - probA, name = fighterB.fullName)
+  - [x] 3d. Parse `prediction.calibrationBucket` string (format `"lo-hi"` e.g. `"0.50-0.55"`) into `confidenceLow`/`confidenceHigh` using a pure helper — if unparseable, pass neither prop
+  - [x] 3e. Replace `<PredictionBar variant="large" />` (no props) with real props: `probability`, `favoredFighterName`, `confidenceLow`, `confidenceHigh`, `confident`
+  - [x] 3f. Below PredictionBar, render `<PredictionWhy text={prediction?.oneLine} />` — guarded: only when `prediction?.confident !== false`
+  - [x] 3g. Below PredictionWhy, render `<CalibrationLine subset={fight.weightClass ?? undefined} realizedRate={calibration?.realizedRate} sampleSize={calibration?.sampleSize} />` — guarded: only when `prediction?.confident !== false`
 
-- [ ] Task 4: Update `app/components/templates/FightPageTemplate.test.tsx`
-  - [ ] 4a. Add `PREDICTION` fixture: `{ probFighterA: 0.65, confident: true, oneLine: "Pereira's striking volume tips the scales.", modelVersion: "1.0.0", calibrationBucket: "0.60-0.70" }`
-  - [ ] 4b. Add `CALIBRATION` fixture: `{ realizedRate: 0.67, sampleSize: 88 }`
-  - [ ] 4c. Add `DATA_WITH_PREDICTION: FightPageData` = `{ ...DATA_SCHEDULED, prediction: PREDICTION, calibration: CALIBRATION }`
-  - [ ] 4d. Add `DATA_NO_CONFIDENT_PICK: FightPageData` = `{ ...DATA_SCHEDULED, prediction: { ...PREDICTION, confident: false }, calibration: CALIBRATION }`
-  - [ ] 4e. Test: with prediction, PredictionBar aria-label contains "Alex Pereira" and "65%"
-  - [ ] 4f. Test: with prediction, PredictionWhy text is in the document
-  - [ ] 4g. Test: with prediction, CalibrationLine text `"Calibration: 67% on Light Heavyweight · n=88"` is in the document
-  - [ ] 4h. Test: when `confident = false`, `NoConfidentPick` text renders (no PredictionBar img role with probability)
-  - [ ] 4i. Test: when `confident = false`, `PredictionWhy` does not render
-  - [ ] 4j. Test: when `confident = false`, `CalibrationLine` does not render
-  - [ ] 4k. Test: when `calibration` is null, CalibrationLine does not render (no error)
-  - [ ] 4l. Test: existing `DATA_SCHEDULED` (no prediction) still renders placeholder aria-label `"Prediction coming with the ML rollout."` — regression guard
-  - [ ] 4m. Axe test passes for `DATA_WITH_PREDICTION`
-  - [ ] 4n. Axe test passes for `DATA_NO_CONFIDENT_PICK`
-  - [ ] 4o. Run full test suite — all 549 pre-story tests pass plus new tests
+- [x] Task 4: Update `app/components/templates/FightPageTemplate.test.tsx`
+  - [x] 4a. Add `PREDICTION` fixture: `{ probFighterA: 0.65, confident: true, oneLine: "Pereira's striking volume tips the scales.", modelVersion: "1.0.0", calibrationBucket: "0.60-0.70" }`
+  - [x] 4b. Add `CALIBRATION` fixture: `{ realizedRate: 0.67, sampleSize: 88 }`
+  - [x] 4c. Add `DATA_WITH_PREDICTION: FightPageData` = `{ ...DATA_SCHEDULED, prediction: PREDICTION, calibration: CALIBRATION }`
+  - [x] 4d. Add `DATA_NO_CONFIDENT_PICK: FightPageData` = `{ ...DATA_SCHEDULED, prediction: { ...PREDICTION, confident: false }, calibration: CALIBRATION }`
+  - [x] 4e. Test: with prediction, PredictionBar aria-label contains "Alex Pereira" and "65%"
+  - [x] 4f. Test: with prediction, PredictionWhy text is in the document
+  - [x] 4g. Test: with prediction, CalibrationLine text `"Calibration: 67% on Light Heavyweight · n=88"` is in the document
+  - [x] 4h. Test: when `confident = false`, `NoConfidentPick` text renders (no PredictionBar img role with probability)
+  - [x] 4i. Test: when `confident = false`, `PredictionWhy` does not render
+  - [x] 4j. Test: when `confident = false`, `CalibrationLine` does not render
+  - [x] 4k. Test: when `calibration` is null, CalibrationLine does not render (no error)
+  - [x] 4l. Test: existing `DATA_SCHEDULED` (no prediction) still renders placeholder aria-label `"Prediction coming with the ML rollout."` — regression guard
+  - [x] 4m. Axe test passes for `DATA_WITH_PREDICTION`
+  - [x] 4n. Axe test passes for `DATA_NO_CONFIDENT_PICK`
+  - [x] 4o. Run full test suite — all 549 pre-story tests pass plus new tests (560 total)
 
 ---
 
@@ -118,41 +118,39 @@ All five prediction components are complete and may be imported directly:
 `ProbabilityBadge` is **not used in 4.7** — it is for the FightCard inline variant (Story 4.8).
 
 **Critical behaviors (do not re-implement):**
-- `PredictionBar` with `confident === false && variant === "large"` → renders `<NoConfidentPick />` automatically. No extra FightHero logic needed for that branch.
-- `PredictionWhy` with no `text` (null/undefined) → renders `null`. Zero-prop call is safe.
-- `CalibrationLine` with falsy `subset`, null `realizedRate`, or `sampleSize <= 0` → renders `null`. Partial-data calls are safe.
+- `PredictionBar` with `confident === false && variant === "large"` -> renders `<NoConfidentPick />` automatically. No extra FightHero logic needed for that branch.
+- `PredictionWhy` with no `text` (null/undefined) -> renders `null`. Zero-prop call is safe.
+- `CalibrationLine` with falsy `subset`, null `realizedRate`, or `sampleSize <= 0` -> renders `null`. Partial-data calls are safe.
 
 ### Current State of Files Being Modified
 
 **`app/lib/db/queries/fight.ts`** — well understood, full content available.
 - Exports: `FightPageData`, `FightPageFighter`, `FighterRecord`, `CareerStats`, `getFightPageData()`, sitemap queries.
 - `getFightPageData()` runs 6 sequential queries inside one `"use cache"` scope: league, event, fighters (batch), fight, career stats (GROUP BY), records (all completed fights).
-- Cache: `cacheTag("events", `fight:${eventSlug}:${matchupSlug}`)` + `cacheLife("days")`.
-- Does **NOT** currently import or query `predictions` or `modelCalibration`.
-- Import additions needed: `predictions`, `modelCalibration` from schema; `desc` from `drizzle-orm`.
+- Cache: `cacheTag("events", "predictions", `fight:${eventSlug}:${matchupSlug}`)` + `cacheLife("days")`.
+- Now also imports and queries `predictions` and `modelCalibration` from schema.
 
-**`app/components/templates/FightPageTemplate.tsx`** — full content known.
-- `FightHero` is an internal (non-exported) sub-component. It currently renders `<PredictionBar variant="large" />` with **no props** (placeholder only).
-- Does **NOT** import `PredictionWhy` or `CalibrationLine`.
-- `FightPageTemplate` is a pure RSC — no Suspense or client boundaries. Data flows in via `FightPageData` props.
-- The `FightPageTemplateSkeleton` already has `<PredictionBarSkeleton variant="large" />` and does **not** need a PredictionWhy or CalibrationLine skeleton slot (those render null when absent, which is correct for the skeleton state).
+**`app/components/templates/FightPageTemplate.tsx`** — updated.
+- `FightHero` now imports `PredictionWhy` and `CalibrationLine`, has `parseCalibrationBucket` helper, and renders live prediction data.
+- `FightPageTemplate` is a pure RSC — no Suspense or client boundaries.
 
-**`app/components/templates/FightPageTemplate.test.tsx`** — full content known.
-- `DATA_SCHEDULED` fixture has no `prediction` or `calibration` fields → TypeScript will require these to be typed `| null | undefined` or optional.
-- Existing test "renders prediction bar placeholder" checks `role="img"` with name `"Prediction coming with the ML rollout."` — this must continue to pass (DATA_SCHEDULED has no prediction → placeholder behavior unchanged).
+**`app/components/templates/FightPageTemplate.test.tsx`** — updated.
+- `DATA_SCHEDULED` now includes `prediction: null, calibration: null`.
+- New fixtures: `PREDICTION`, `CALIBRATION`, `DATA_WITH_PREDICTION`, `DATA_NO_CONFIDENT_PICK`.
+- 11 new tests added.
 
 ### Database Schema
 
 **`predictions` table** (`app/lib/db/schema.ts`):
 ```
 fightId:           uuid — FK to fights.id
-probFighterA:      doublePrecision — 0.0–1.0 (DB CHECK constraint)
+probFighterA:      doublePrecision — 0.0-1.0 (DB CHECK constraint)
 confidenceBand:    text — categorical: "low" | "medium" | "high"
 modelVersion:      text — semver e.g. "1.0.0"
 generatedAt:       timestamp with timezone
 calibrationBucket: text — probability bin e.g. "0.50-0.55"
 confident:         boolean — default true
-oneLine:           text | null — ≤12-word model reason string
+oneLine:           text | null — <=12-word human readable reason
 
 UNIQUE INDEX: (fight_id, model_version)
 ```
@@ -164,7 +162,7 @@ weightClass:    text — e.g. "Light Heavyweight"
 gender:         text — e.g. "men" / "women"
 binMin:         doublePrecision
 binMax:         doublePrecision
-realizedRate:   doublePrecision — fraction 0–1
+realizedRate:   doublePrecision — fraction 0-1
 sampleSize:     integer
 ```
 
@@ -172,169 +170,66 @@ sampleSize:     integer
 
 **Decision 1 — `probFighterA` normalization for PredictionBar**
 
-`probFighterA` = probability that Fighter A (the "slot A" fighter) wins. PredictionBar's `probability` prop must represent the **favored fighter**. Normalize in `FightHero`:
+`probFighterA` = probability that Fighter A (the "slot A" fighter) wins. PredictionBar's `probability` prop must represent the **favored fighter**. Normalization in `FightHero`:
 
 ```ts
-const probA = data.prediction.probFighterA;
-const probability = probA >= 0.5 ? probA : 1 - probA;
-const favoredFighterName = probA >= 0.5
-  ? data.fighterA.fighter.fullName
-  : data.fighterB.fighter.fullName;
+const probA = prediction?.probFighterA;
+const probability = probA !== undefined
+  ? (probA >= 0.5 ? probA : 1 - probA)
+  : undefined;
+const favoredFighterName = probA !== undefined
+  ? (probA >= 0.5 ? fighterA.fighter.fullName : fighterB.fighter.fullName)
+  : undefined;
 ```
 
-This produces the correct aria-label: `"BrawlIQ favors [favored fighter] with [pct]% probability."`.
+**Decision 2 — `calibrationBucket` -> `confidenceLow`/`confidenceHigh` parsing**
 
-**Decision 2 — `calibrationBucket` → `confidenceLow`/`confidenceHigh` parsing**
-
-`calibrationBucket` is stored as a range string like `"0.50-0.55"`. Parse it for the PredictionBar's visual confidence band:
-
-```ts
-function parseCalibrationBucket(
-  bucket: string
-): { confidenceLow: number; confidenceHigh: number } | null {
-  const parts = bucket.split("-");
-  // Handle negative numbers: "0.50-0.55" → ["0.50", "0.55"]
-  // Simple case: split on "-" gives exactly 2 non-empty parts for "lo-hi" format
-  if (parts.length !== 2) return null;
-  const lo = Number(parts[0]);
-  const hi = Number(parts[1]);
-  if (!isFinite(lo) || !isFinite(hi) || lo < 0 || hi > 1 || lo >= hi) return null;
-  return { confidenceLow: lo, confidenceHigh: hi };
-}
-```
-
-Spread the result into PredictionBar props (or spread nothing on null):
-```tsx
-const band = prediction ? parseCalibrationBucket(prediction.calibrationBucket) : null;
-<PredictionBar
-  variant="large"
-  probability={...}
-  favoredFighterName={...}
-  confident={prediction?.confident}
-  {...(band ?? {})}
-/>
-```
-
-Note: `calibrationBucket` format `"lo-hi"` uses a hyphen separator. Splitting on `"-"` works for values in 0-1 range because neither side is negative. If the format ever changes, this parser will return null (safe-fail).
+`calibrationBucket` format is `"lo-hi"` e.g. `"0.50-0.55"`. A `parseCalibrationBucket` helper splits on `"-"` and validates bounds. Returns null if unparseable — PredictionBar simply skips the band overlay.
 
 **Decision 3 — `modelCalibration` gender handling**
 
-The `modelCalibration` table requires `weightClass` AND `gender` to uniquely identify a row. `fights` does not have a gender column. For Story 4.7: query by `modelVersion + weightClass` only, `LIMIT 1`. If multiple rows exist (e.g., both "men" and "women" rows for "Featherweight"), the realized rate will still be directionally useful — gender-specific calibration is a Story 4.8+ refinement.
+Query by `modelVersion + weightClass` only, `LIMIT 1`. Gender-specific calibration deferred to Story 4.8+.
 
 **Decision 4 — Query structure inside `getFightPageData()`**
 
-Maintain the existing pattern: sequential `await db.select()...` calls, **not** SQL JOINs. This matches the established style throughout `fight.ts`. Add two queries after step 4 (fight resolved):
-
-```ts
-// Step 7: Latest prediction for this fight (optional)
-const [predictionRow] = await db
-  .select()
-  .from(predictions)
-  .where(eq(predictions.fightId, fightRow.id))
-  .orderBy(desc(predictions.generatedAt))
-  .limit(1);
-
-// Step 8: Calibration row for this prediction (optional)
-let calibrationRow: typeof modelCalibration.$inferSelect | undefined;
-if (predictionRow) {
-  [calibrationRow] = await db
-    .select()
-    .from(modelCalibration)
-    .where(
-      and(
-        eq(modelCalibration.modelVersion, predictionRow.modelVersion),
-        eq(modelCalibration.weightClass, fightRow.weightClass ?? "")
-      )
-    )
-    .limit(1);
-}
-```
+Two sequential `await db.select()` calls added after the existing 6 queries — consistent with established style in `fight.ts`. Prediction is step 7; calibration (conditional on prediction existing) is step 8.
 
 **Decision 5 — Guard PredictionWhy and CalibrationLine when `confident = false`**
 
-When `confident = false`, `PredictionBar` renders `NoConfidentPick` automatically. But PredictionWhy and CalibrationLine must also be suppressed — they would be contextually misleading alongside "no confident pick":
+`prediction?.confident !== false` evaluates to `true` when prediction is null (no-prediction case) — components render null safely via their own internal guards. The guard exists specifically to suppress Why/CalibrationLine when `confident=false` alongside NoConfidentPick.
 
-```tsx
-{prediction?.confident !== false && <PredictionWhy text={prediction?.oneLine} />}
-{prediction?.confident !== false && <CalibrationLine
-  subset={fight.weightClass ?? undefined}
-  realizedRate={calibration?.realizedRate}
-  sampleSize={calibration?.sampleSize}
-/>}
-```
+### Scope Guardrails — OUT OF SCOPE for 4.7
 
-This is correct because `prediction?.confident !== false` is `true` when prediction is `null`/`undefined` (no-prediction case) — the components render null safely via their own internal guards.
-
-**Decision 6 — `fight.weightClass` nullability**
-
-`fights.weightClass` is `text | null` in the schema. Pass `fight.weightClass ?? undefined` to `CalibrationLine.subset` — it already returns null when `subset` is falsy.
-
-### Caching Architecture
-
-All query files follow the same pattern:
-```ts
-import "server-only";
-// ...
-export async function getFightPageData(...) {
-  "use cache";
-  cacheTag("events", `fight:${eventSlug}:${matchupSlug}`);
-  cacheLife("days");
-  // queries...
-}
-```
-
-For 4.7, update to:
-```ts
-cacheTag("events", "predictions", `fight:${eventSlug}:${matchupSlug}`);
-```
-
-The `"predictions"` tag allows the ingest/ML pipeline to call `revalidateTag("predictions")` via `/api/revalidate` when new predictions land, without purging the full events cache.
-
-### Architecture Compliance Checklist
-
-- `FightHero` remains a Server Component — no `"use client"` directive
-- `FightPageTemplate` receives data as props — no async ops inside the template
-- `fight.ts` stays `import "server-only"` — already present, do not remove
-- New components imported from `@/app/components/atomic/` — correct boundary per architecture
-- `parseCalibrationBucket` helper is a pure function — no side effects, inlinable or extractable to `app/lib/utils/`
-- New queries added inside existing `"use cache"` scope — correct; do not wrap in a separate `cache()` call
-
-### Testing Approach
-
-- Vitest + @testing-library/react + vitest-axe — same as all atomic and template tests
-- No DB interaction in template tests — fixture data covers all states
-- Minimum fixture coverage required: no-prediction, prediction+confident, prediction+not-confident, prediction+no-calibration
-- Axe tests must pass for all states (a11y gate is non-negotiable per project standards)
-- Run `npm test` to confirm full suite after implementation — pre-story baseline is 549 tests
-
-### Next.js Version Note
-
-Per `AGENTS.md`: this project may use a non-standard Next.js version with breaking changes. Before writing any code touching `"use cache"`, `cacheTag`, `cacheLife`, or `cache()`, read `node_modules/next/dist/docs/` to confirm the current API contract. The caching patterns observed in `fight.ts` and `fighters.ts` are the authoritative reference for this repo.
-
-### Scope Guardrails — Explicitly OUT OF SCOPE for 4.7
-
-- Story 4.8: FightCard inline predictions on event pages — do not touch `EventPageTemplate`, `FightCard`, or event page routes
-- Story 4.9: Post-fight result-revealed view / PredictionBar `result` variant outcome marker
-- Story 4.10: `NoConfidentPick` with `message="Prediction temporarily unavailable"` override — do not add that message variant here
-- `ProbabilityBadge` in FightHero — not part of the UX-DR23 FightHero anatomy
-- Gender-aware calibration filtering in `modelCalibration` query — deferred to 4.8+
-- Suspense / streaming for the prediction block — full page skeleton is already handled by `FightPageTemplateSkeleton` + `loading.tsx` at the route level
+- Story 4.8: FightCard inline predictions on event pages
+- Story 4.9: Post-fight result-revealed view / outcome marker
+- Story 4.10: `NoConfidentPick` with `message="Prediction temporarily unavailable"` variant
+- `ProbabilityBadge` in FightHero
+- Gender-aware calibration filtering
 
 ---
 
 ## Dev Agent Record
 
 ### Completion Notes
-_Empty — populated during implementation_
+
+- Implemented in a single session. 560/560 tests pass (549 pre-story + 11 new).
+- `fight.ts`: added `PredictionData` + `CalibrationData` interfaces; extended `FightPageData`; added `desc` + `modelCalibration` + `predictions` imports; added steps 7-8 queries; added `"predictions"` cache tag.
+- `FightPageTemplate.tsx`: added `parseCalibrationBucket` helper; updated imports; replaced placeholder `<PredictionBar variant="large" />` with real props; added `PredictionWhy` + `CalibrationLine` below bar, guarded by `confident !== false`.
+- `FightPageTemplate.test.tsx`: added `prediction: null, calibration: null` to `DATA_SCHEDULED`; added 4 fixtures; added 11 tests covering favored-fighter normalization, PredictionWhy, CalibrationLine, NoConfidentPick, null calibration, axe.
+- `fight.test.ts`: updated cacheTag assertion to include `"predictions"`.
 
 ### Debug Log
-_Empty — populated during implementation_
+
+- One test regression on first run: `fight.test.ts` cacheTag assertion expected `["events", "fight:..."]` — updated to `["events", "predictions", "fight:..."]`. All tests green after fix.
 
 ---
 
 ## File List
 
-_Empty — populated during implementation_
+- `app/lib/db/queries/fight.ts` (modified)
+- `app/lib/db/queries/fight.test.ts` (modified)
+- `app/components/templates/FightPageTemplate.tsx` (modified)
+- `app/components/templates/FightPageTemplate.test.tsx` (modified)
 
 ---
 
@@ -343,3 +238,4 @@ _Empty — populated during implementation_
 | Date | Change |
 |------|--------|
 | 2026-09-21 | Story created |
+| 2026-09-21 | Implementation complete — 560/560 tests pass; status -> review |

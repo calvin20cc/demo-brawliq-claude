@@ -1,7 +1,9 @@
 import Link from "next/link";
 
 import { FighterAvatar, FighterAvatarSkeleton } from "@/app/components/atomic/FighterAvatar";
+import { CalibrationLine } from "@/app/components/atomic/CalibrationLine";
 import { PredictionBar, PredictionBarSkeleton } from "@/app/components/atomic/PredictionBar";
+import { PredictionWhy } from "@/app/components/atomic/PredictionWhy";
 import { StatGrid, StatGridSkeleton } from "@/app/components/atomic/StatGrid";
 import type { StatGridFavored } from "@/app/components/atomic/StatGrid";
 import { cn } from "@/app/lib/utils/cn";
@@ -27,10 +29,23 @@ function perFightStr(n: number): string {
   return n === 0 ? "—" : n.toFixed(1);
 }
 
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+function parseCalibrationBucket(
+  bucket: string
+): { confidenceLow: number; confidenceHigh: number } | null {
+  const parts = bucket.split("-");
+  if (parts.length !== 2) return null;
+  const lo = Number(parts[0]);
+  const hi = Number(parts[1]);
+  if (!isFinite(lo) || !isFinite(hi) || lo < 0 || hi > 1 || lo >= hi) return null;
+  return { confidenceLow: lo, confidenceHigh: hi };
+}
+
 // ── FightHero (internal sub-component) ───────────────────────────────────────
 
 function FightHero({ data }: { data: FightPageData }) {
-  const { fight, event, league, fighterA, fighterB } = data;
+  const { fight, event, league, fighterA, fighterB, prediction, calibration } = data;
   const eventHref = `/${league.slug}/event/${event.slug}`;
 
   let resultLine: string | null = null;
@@ -99,8 +114,34 @@ function FightHero({ data }: { data: FightPageData }) {
         {fight.weightClass} · {fight.scheduledRounds} rounds
       </p>
 
-      {/* Prediction placeholder — Epic 4 fills this in */}
-      <PredictionBar variant="large" />
+      {/* Prediction */}
+      <PredictionBar
+        variant="large"
+        probability={
+          prediction
+            ? prediction.probFighterA >= 0.5
+              ? prediction.probFighterA
+              : 1 - prediction.probFighterA
+            : undefined
+        }
+        favoredFighterName={
+          prediction
+            ? prediction.probFighterA >= 0.5
+              ? fighterA.fighter.fullName
+              : fighterB.fighter.fullName
+            : undefined
+        }
+        confident={prediction?.confident}
+        {...(prediction ? (parseCalibrationBucket(prediction.calibrationBucket) ?? {}) : {})}
+      />
+      {prediction?.confident !== false && <PredictionWhy text={prediction?.oneLine} />}
+      {prediction?.confident !== false && (
+        <CalibrationLine
+          subset={fight.weightClass ?? undefined}
+          realizedRate={calibration?.realizedRate}
+          sampleSize={calibration?.sampleSize}
+        />
+      )}
 
       {/* Result (completed fights only) */}
       {resultLine && <p className="text-text-muted text-body-sm text-center">{resultLine}</p>}

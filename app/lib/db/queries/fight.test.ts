@@ -217,7 +217,11 @@ describe("getFightPageData", () => {
 
     await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
 
-    expect(cacheTag).toHaveBeenCalledWith("events", "fight:ufc-300:alex-pereira-vs-jiri-prochazka");
+    expect(cacheTag).toHaveBeenCalledWith(
+      "events",
+      "predictions",
+      "fight:ufc-300:alex-pereira-vs-jiri-prochazka"
+    );
   });
 
   it("calls cacheLife with 'days'", async () => {

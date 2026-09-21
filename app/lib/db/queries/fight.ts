@@ -1,11 +1,19 @@
 import "server-only";
 
 import { cacheLife, cacheTag } from "next/cache";
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { db } from "@/app/lib/db/client";
-import { events, fighters, fights, leagues, rounds } from "@/app/lib/db/schema";
+import {
+  events,
+  fighters,
+  fights,
+  leagues,
+  modelCalibration,
+  predictions,
+  rounds,
+} from "@/app/lib/db/schema";
 import type { Event, Fight, Fighter, League } from "@/app/lib/db/types";
 
 // ── Exported types ────────────────────────────────────────────────────────────
@@ -31,12 +39,27 @@ export interface FightPageFighter {
   careerStats: CareerStats;
 }
 
+export interface PredictionData {
+  probFighterA: number;
+  confident: boolean;
+  oneLine: string | null;
+  modelVersion: string;
+  calibrationBucket: string;
+}
+
+export interface CalibrationData {
+  realizedRate: number;
+  sampleSize: number;
+}
+
 export interface FightPageData {
   fight: Fight;
   event: Event;
   league: League;
   fighterA: FightPageFighter;
   fighterB: FightPageFighter;
+  prediction: PredictionData | null;
+  calibration: CalibrationData | null;
 }
 
 // ── Sitemap queries ───────────────────────────────────────────────────────────
@@ -112,7 +135,7 @@ export async function getFightPageData(
   matchupSlug: string
 ): Promise<FightPageData | null> {
   "use cache";
-  cacheTag("events", `fight:${eventSlug}:${matchupSlug}`);
+  cacheTag("events", "predictions", `fight:${eventSlug}:${matchupSlug}`);
   cacheLife("days");
 
   // 0. Parse matchupSlug → fighterASlug + fighterBSlug
@@ -213,6 +236,30 @@ export async function getFightPageData(
     };
   }
 
+  // 7. Latest prediction for this fight (optional — null if ML hasn't run yet)
+  const [predictionRow] = await db
+    .select()
+    .from(predictions)
+    .where(eq(predictions.fightId, fightRow.id))
+    .orderBy(desc(predictions.generatedAt))
+    .limit(1);
+
+  // 8. Calibration row for the matching weight class (optional)
+  //    Gender column not used in 4.7 — take first match for weight class (Story 4.8 refines).
+  let calibrationRow: typeof modelCalibration.$inferSelect | undefined;
+  if (predictionRow) {
+    [calibrationRow] = await db
+      .select()
+      .from(modelCalibration)
+      .where(
+        and(
+          eq(modelCalibration.modelVersion, predictionRow.modelVersion),
+          eq(modelCalibration.weightClass, fightRow.weightClass ?? "")
+        )
+      )
+      .limit(1);
+  }
+
   return {
     fight: fightRow,
     event: eventRow,
@@ -227,5 +274,17 @@ export async function getFightPageData(
       record: computeRecord(fighterBRow.id),
       careerStats: statsMap.get(fighterBRow.id) ?? zeroStats,
     },
+    prediction: predictionRow
+      ? {
+          probFighterA: predictionRow.probFighterA,
+          confident: predictionRow.confident,
+          oneLine: predictionRow.oneLine,
+          modelVersion: predictionRow.modelVersion,
+          calibrationBucket: predictionRow.calibrationBucket,
+        }
+      : null,
+    calibration: calibrationRow
+      ? { realizedRate: calibrationRow.realizedRate, sampleSize: calibrationRow.sampleSize }
+      : null,
   };
 }

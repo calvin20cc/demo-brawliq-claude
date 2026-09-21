@@ -108,8 +108,29 @@ const DATA_SCHEDULED: FightPageData = {
     careerStats: { ...ZERO_STATS, sigStrikesLanded: 300, knockdowns: 8 },
   },
   fighterB: { fighter: FIGHTER_B, record: RECORD_B, careerStats: ZERO_STATS },
+  prediction: null,
+  calibration: null,
 };
 const DATA_COMPLETED: FightPageData = { ...DATA_SCHEDULED, fight: FIGHT_COMPLETED };
+
+const PREDICTION = {
+  probFighterA: 0.65,
+  confident: true,
+  oneLine: "Pereira's striking volume tips the scales.",
+  modelVersion: "1.0.0",
+  calibrationBucket: "0.60-0.70",
+};
+const CALIBRATION = { realizedRate: 0.67, sampleSize: 88 };
+const DATA_WITH_PREDICTION: FightPageData = {
+  ...DATA_SCHEDULED,
+  prediction: PREDICTION,
+  calibration: CALIBRATION,
+};
+const DATA_NO_CONFIDENT_PICK: FightPageData = {
+  ...DATA_SCHEDULED,
+  prediction: { ...PREDICTION, confident: false },
+  calibration: CALIBRATION,
+};
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
@@ -191,6 +212,85 @@ describe("FightPageTemplate", () => {
 
   it("passes axe a11y with a completed fight", async () => {
     const { container } = render(<FightPageTemplate data={DATA_COMPLETED} />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  // ── Prediction integration ─────────────────────────────────────────────────
+
+  it("renders PredictionBar with favored fighter name and probability when prediction present", () => {
+    render(<FightPageTemplate data={DATA_WITH_PREDICTION} />);
+    expect(
+      screen.getByRole("img", { name: "BrawlIQ favors Alex Pereira with 65% probability." })
+    ).toBeInTheDocument();
+  });
+
+  it("favors Fighter B when probFighterA < 0.5", () => {
+    const data: FightPageData = {
+      ...DATA_SCHEDULED,
+      prediction: { ...PREDICTION, probFighterA: 0.35 },
+      calibration: null,
+    };
+    render(<FightPageTemplate data={data} />);
+    expect(
+      screen.getByRole("img", { name: "BrawlIQ favors Jiri Prochazka with 65% probability." })
+    ).toBeInTheDocument();
+  });
+
+  it("renders PredictionWhy text when prediction has oneLine", () => {
+    render(<FightPageTemplate data={DATA_WITH_PREDICTION} />);
+    expect(screen.getByText("Pereira's striking volume tips the scales.")).toBeInTheDocument();
+  });
+
+  it("renders CalibrationLine when calibration data is present", () => {
+    render(<FightPageTemplate data={DATA_WITH_PREDICTION} />);
+    expect(screen.getByText("Calibration: 67% on Light Heavyweight · n=88")).toBeInTheDocument();
+  });
+
+  it("does not render PredictionWhy when oneLine is null", () => {
+    const data: FightPageData = {
+      ...DATA_SCHEDULED,
+      prediction: { ...PREDICTION, oneLine: null },
+      calibration: CALIBRATION,
+    };
+    render(<FightPageTemplate data={data} />);
+    expect(
+      screen.queryByText("Pereira's striking volume tips the scales.")
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not render CalibrationLine when calibration is null", () => {
+    const data: FightPageData = { ...DATA_SCHEDULED, prediction: PREDICTION, calibration: null };
+    render(<FightPageTemplate data={data} />);
+    expect(screen.queryByText(/Calibration:/)).not.toBeInTheDocument();
+  });
+
+  it("renders NoConfidentPick text when confident=false (no bar with probability)", () => {
+    render(<FightPageTemplate data={DATA_NO_CONFIDENT_PICK} />);
+    expect(
+      screen.getByText("BrawlIQ doesn't have a confident pick on this one.")
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /BrawlIQ favors/ })).not.toBeInTheDocument();
+  });
+
+  it("does not render PredictionWhy when confident=false", () => {
+    render(<FightPageTemplate data={DATA_NO_CONFIDENT_PICK} />);
+    expect(
+      screen.queryByText("Pereira's striking volume tips the scales.")
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not render CalibrationLine when confident=false", () => {
+    render(<FightPageTemplate data={DATA_NO_CONFIDENT_PICK} />);
+    expect(screen.queryByText(/Calibration:/)).not.toBeInTheDocument();
+  });
+
+  it("passes axe a11y with prediction data", async () => {
+    const { container } = render(<FightPageTemplate data={DATA_WITH_PREDICTION} />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("passes axe a11y with no-confident-pick state", async () => {
+    const { container } = render(<FightPageTemplate data={DATA_NO_CONFIDENT_PICK} />);
     expect(await axe(container)).toHaveNoViolations();
   });
 });
