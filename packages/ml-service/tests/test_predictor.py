@@ -14,7 +14,7 @@ from ml_service.models.predictor import (
     FeatureContribution,
     PredictionResult,
     _build_inference_vector,
-    _compute_bin_min,
+    compute_bin_min,
     _compute_shap_contributions,
     _fill_opponent_prior_win_pct,
     _get_base_model,
@@ -72,13 +72,13 @@ def test_get_base_model_returns_bare_model() -> None:
 
 
 def test_compute_bin_min_midpoint() -> None:
-    assert _compute_bin_min(0.55) == pytest.approx(0.5)
+    assert compute_bin_min(0.55) == pytest.approx(0.5)
 
 
 def test_compute_bin_min_boundary() -> None:
-    assert _compute_bin_min(0.0) == pytest.approx(0.0)
-    assert _compute_bin_min(0.9) == pytest.approx(0.9)
-    assert _compute_bin_min(0.99) == pytest.approx(0.9)
+    assert compute_bin_min(0.0) == pytest.approx(0.0)
+    assert compute_bin_min(0.9) == pytest.approx(0.9)
+    assert compute_bin_min(0.99) == pytest.approx(0.9)
 
 
 # ── _lookup_calibration ───────────────────────────────────────────────────────

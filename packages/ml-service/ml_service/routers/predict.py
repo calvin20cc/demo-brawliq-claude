@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 from datetime import datetime
 from typing import Any, cast
 from uuid import UUID
@@ -12,7 +13,12 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from ml_service.config import get_settings
 from ml_service.db import get_db
-from ml_service.models import FeatureContribution, InsufficientHistoryError, predict
+from ml_service.models import (
+    FeatureContribution,
+    InsufficientHistoryError,
+    compute_bin_min,
+    predict,
+)
 from ml_service.schemas import (
     ConfidenceBandOut,
     PostPredictRequest,
@@ -30,7 +36,9 @@ def require_api_key(
     settings = get_settings()
     if settings.ml_service_api_key is None:
         return  # local dev: no key required
-    if credentials is None or credentials.credentials != settings.ml_service_api_key:
+    if credentials is None or not secrets.compare_digest(
+        credentials.credentials, settings.ml_service_api_key
+    ):
         raise HTTPException(status_code=401, detail="Invalid or missing API key")
 
 
@@ -107,9 +115,7 @@ def post_prediction(
     fight_row = _fetch_fight_row_for_bucket(body.fight_id)
     weight_class = str(fight_row.get("weight_class") or "")
     gender = "women" if "Women's" in weight_class else "men"
-    from ml_service.models.predictor import _compute_bin_min  # noqa: PLC0415
-
-    bin_min = _compute_bin_min(min(result.raw_probability, 0.9))
+    bin_min = compute_bin_min(min(result.raw_probability, 0.9))
     calibration_bucket = f"{weight_class}:{gender}:{bin_min:.1f}"
 
     band = {"low": result.confidence_band.low, "high": result.confidence_band.high}

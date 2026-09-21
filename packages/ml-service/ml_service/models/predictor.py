@@ -97,9 +97,13 @@ def _compute_shap_contributions(
 # ── Calibration lookup ────────────────────────────────────────────────────────
 
 
-def _compute_bin_min(probability: float) -> float:
-    """Return the lower bound of the fixed 10pp bin containing probability."""
-    return math.floor(probability * 10) / 10
+def compute_bin_min(probability: float) -> float:
+    """Return the lower bound of the fixed 10pp bin containing probability.
+
+    Round the intermediate product to avoid IEEE 754 floor artifacts
+    (e.g. 0.3 * 10 = 2.9999...16 in floating point, which floors to 2).
+    """
+    return round(math.floor(round(probability * 10, 8)) / 10, 1)
 
 
 def _lookup_calibration(
@@ -110,7 +114,7 @@ def _lookup_calibration(
     db: Client,
 ) -> float | None:
     """Return realized_rate for the calibration bin containing raw_probability, or None."""  # noqa: E501
-    bin_min = _compute_bin_min(min(raw_probability, 0.9))
+    bin_min = compute_bin_min(min(raw_probability, 0.9))
     result = (
         db.table("model_calibration")
         .select("realized_rate")

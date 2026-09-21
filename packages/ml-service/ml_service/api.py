@@ -26,6 +26,8 @@ from .config import Settings, get_settings
 from .db import get_db
 from .models import InsufficientHistoryError
 from .observability import SERVICE_NAME, init_observability
+from .routers.calibration import router as calibration_router
+from .routers.predict import router as predict_router
 from .schemas import HealthResponse
 
 log = structlog.get_logger(__name__)
@@ -166,10 +168,20 @@ async def validation_exception_handler(
     )
 
 
-# ── Routers ───────────────────────────────────────────────────────────────────
+@app.exception_handler(ValueError)
+async def value_error_handler(request: Request, exc: ValueError) -> JSONResponse:
+    return JSONResponse(
+        status_code=404,
+        content={
+            "type": "https://brawliq.com/errors/not-found",
+            "title": "Not Found",
+            "status": 404,
+            "detail": str(exc),
+        },
+    )
 
-from .routers.calibration import router as calibration_router  # noqa: E402
-from .routers.predict import router as predict_router  # noqa: E402
+
+# ── Routers ───────────────────────────────────────────────────────────────────
 
 app.include_router(predict_router)
 app.include_router(calibration_router)
@@ -188,7 +200,15 @@ class RequestIdMiddleware(BaseHTTPMiddleware):
         try:
             response = await call_next(request)
         except Exception:
-            response = Response(status_code=500)
+            response = JSONResponse(
+                status_code=500,
+                content={
+                    "type": "https://brawliq.com/errors/http-500",
+                    "title": "Internal Server Error",
+                    "status": 500,
+                    "detail": "An unexpected error occurred.",
+                },
+            )
         response.headers["X-Request-ID"] = rid
         return response
 
