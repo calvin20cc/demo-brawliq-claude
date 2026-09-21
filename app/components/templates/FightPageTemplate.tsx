@@ -7,6 +7,7 @@ import { PredictionWhy } from "@/app/components/atomic/PredictionWhy";
 import { StatGrid, StatGridSkeleton } from "@/app/components/atomic/StatGrid";
 import type { StatGridFavored } from "@/app/components/atomic/StatGrid";
 import { cn } from "@/app/lib/utils/cn";
+import { parseCalibrationBucket } from "@/app/lib/utils/parseCalibrationBucket";
 import type { CareerStats, FightPageData, FighterRecord } from "@/app/lib/db/queries/fight";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -27,19 +28,6 @@ function perFight(stats: CareerStats, count: number, key: keyof CareerStats): nu
 
 function perFightStr(n: number): string {
   return n === 0 ? "—" : n.toFixed(1);
-}
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function parseCalibrationBucket(
-  bucket: string
-): { confidenceLow: number; confidenceHigh: number } | null {
-  const parts = bucket.split("-");
-  if (parts.length !== 2) return null;
-  const lo = Number(parts[0]);
-  const hi = Number(parts[1]);
-  if (!isFinite(lo) || !isFinite(hi) || lo < 0 || hi > 1 || lo >= hi) return null;
-  return { confidenceLow: lo, confidenceHigh: hi };
 }
 
 // ── FightHero (internal sub-component) ───────────────────────────────────────
@@ -134,8 +122,10 @@ function FightHero({ data }: { data: FightPageData }) {
         confident={prediction?.confident}
         {...(prediction ? (parseCalibrationBucket(prediction.calibrationBucket) ?? {}) : {})}
       />
-      {prediction?.confident !== false && <PredictionWhy text={prediction?.oneLine} />}
-      {prediction?.confident !== false && (
+      {prediction !== null && prediction.confident !== false && (
+        <PredictionWhy text={prediction.oneLine} />
+      )}
+      {prediction !== null && prediction.confident !== false && (
         <CalibrationLine
           subset={fight.weightClass ?? undefined}
           realizedRate={calibration?.realizedRate}

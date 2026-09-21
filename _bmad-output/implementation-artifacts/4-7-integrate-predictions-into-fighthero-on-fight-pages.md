@@ -1,6 +1,6 @@
 # Story 4.7: Integrate Predictions into FightHero on Fight Pages
 
-**Status:** review
+**Status:** done
 **Epic:** 4 — ML Predictions & Trust Layer
 **Story Key:** 4-7-integrate-predictions-into-fighthero-on-fight-pages
 
@@ -98,6 +98,20 @@ Then 549 + N tests pass (N = new tests added by this story)
   - [x] 4m. Axe test passes for `DATA_WITH_PREDICTION`
   - [x] 4n. Axe test passes for `DATA_NO_CONFIDENT_PICK`
   - [x] 4o. Run full test suite — all 549 pre-story tests pass plus new tests (560 total)
+
+### Review Findings
+
+- [x] [Review][Patch] P1: Guard `prediction?.confident !== false` too broad — mounts PredictionWhy/CalibrationLine when `prediction` is null, relying on child null-guards instead of proper JSX gating; fix: `prediction !== null && prediction.confident !== false` [FightPageTemplate.tsx:137-144]
+- [x] [Review][Patch] P2: No new tests for prediction/calibration query paths in fight.test.ts — existing happy-path mock queue has only 6 items (calls 7–8 return `[]` silently); `result.prediction` and `result.calibration` never asserted; PREDICTION_ROW / CALIBRATION_ROW fixtures missing [fight.test.ts]
+- [x] [Review][Patch] P3: Calibration query uses `fightRow.weightClass ?? ""` fallback — issues spurious `WHERE weight_class = ''` when weightClass is null; gate on `predictionRow && fightRow.weightClass` instead [fight.ts:257]
+- [x] [Review][Patch] P4: `parseCalibrationBucket` has no unit tests — 6 failure paths only covered by integration render tests [FightPageTemplate.tsx]
+- [x] [Review][Patch] P5: "Favors Fighter B" test only asserts bar aria-label; no assertions on PredictionWhy or CalibrationLine for the Fighter B scenario [FightPageTemplate.test.tsx]
+- [x] [Review][Patch] P6: No test for `status="completed"` fight with non-null prediction (real production state, uncovered) [FightPageTemplate.test.tsx]
+- [x] [Review][Defer] D1: `calibrationBucket` DB nullability — if schema allows null, `null.split("-")` crashes before spread; verify schema definition — deferred, pre-existing schema concern [fight.ts]
+- [x] [Review][Defer] D2: `fighter.fullName` nullability — if `Fighter.fullName` is typed as nullable, null propagates as name string into PredictionBar — deferred, pre-existing type contract [FightPageTemplate.tsx]
+- [x] [Review][Defer] D3: Non-deterministic calibration LIMIT 1 when multiple rows share `modelVersion+weightClass` (gender column unused) — deferred, explicitly scoped to Story 4.8 [fight.ts]
+- [x] [Review][Defer] D4: `PredictionData.calibrationBucket` leaks raw DB string into public interface; parse at query layer and return `confidenceLow/High` — deferred, design refactor [fight.ts/FightPageTemplate.tsx]
+- [x] [Review][Defer] D5: Sequential prediction + calibration queries could be one LEFT JOIN (performance) — deferred, pre-existing sequential pattern [fight.ts]
 
 ---
 

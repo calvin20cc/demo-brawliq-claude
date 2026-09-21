@@ -1,5 +1,13 @@
 # Deferred Work
 
+## Deferred from: code review of 4-7-integrate-predictions-into-fighthero-on-fight-pages (2026-09-21)
+
+- **`calibrationBucket` DB nullability** (`fight.ts`) — If schema allows null, `null.split("-")` crashes before spread in `parseCalibrationBucket`. `PredictionData.calibrationBucket: string` implies non-null, but schema definition should be verified. Low risk if DB has NOT NULL constraint.
+- **`fighter.fullName` nullability** (`FightPageTemplate.tsx`) — If `Fighter.fullName` is nullable in the type definition, null propagates as the name string into PredictionBar's `favoredFighterName`. Verify type contract; pre-existing risk.
+- **Non-deterministic calibration LIMIT 1 on shared `modelVersion+weightClass`** (`fight.ts`) — Multiple rows with the same model version and weight class (e.g., men's vs. women's) result in non-deterministic LIMIT 1 selection. Explicitly scoped to Story 4.8 where gender-aware calibration is added.
+- **`PredictionData.calibrationBucket` leaks raw DB string into public interface** (`fight.ts`, `FightPageTemplate.tsx`) — Parsing belongs in the query layer; consumers should receive `confidenceLow: number | null` and `confidenceHigh: number | null` directly. Design refactor, scope to a future story.
+- **Sequential prediction + calibration queries could be one LEFT JOIN** (`fight.ts`) — Two sequential await calls where a single `predictions LEFT JOIN model_calibration` would suffice. Performance optimization; no correctness impact.
+
 ## Deferred from: code review of 4-3-a-build-training-dataset-pipeline-and-feature-engineering-module (2026-07-23)
 
 - **Default output directory is relative and CWD-dependent** (`packages/ml-service/ml_service/config.py:28`) — `ml_dataset_output_dir = "ml_service/data/training"` resolves against the process working directory. Correct when invoked from `packages/ml-service/` as documented; no guard or warning exists. Low risk given documented invocation convention.

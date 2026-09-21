@@ -116,6 +116,26 @@ const STATS_B = {
   controlTimeSeconds: 60,
   knockdowns: 3,
 };
+const PREDICTION_ROW = {
+  id: "pred1",
+  fightId: "fi1",
+  probFighterA: 0.65,
+  confident: true,
+  oneLine: "Pereira's striking volume tips the scales.",
+  modelVersion: "1.0.0",
+  calibrationBucket: "0.60-0.70",
+  confidenceBand: "medium",
+  generatedAt: new Date("2026-09-01T00:00:00Z"),
+};
+const CALIBRATION_ROW = {
+  modelVersion: "1.0.0",
+  weightClass: "Light Heavyweight",
+  gender: "men",
+  binMin: 0.6,
+  binMax: 0.7,
+  realizedRate: 0.67,
+  sampleSize: 88,
+};
 const COMPLETED_FIGHTS = [
   { fighterAId: "fa", fighterBId: "fb", winnerId: "fa", method: "KO" },
   { fighterAId: "fc", fighterBId: "fa", winnerId: "fa", method: "Decision" },
@@ -195,6 +215,10 @@ describe("getFightPageData", () => {
     expect(result!.fighterA.careerStats.sigStrikesLanded).toBe(300);
     expect(result!.fighterB.careerStats.sigStrikesLanded).toBe(200);
     expect(result!.fighterA.careerStats.knockdowns).toBe(8);
+
+    // No prediction row in queue → prediction and calibration are null
+    expect(result!.prediction).toBeNull();
+    expect(result!.calibration).toBeNull();
   });
 
   it("falls back to zeroStats when fighter has no rounds rows", async () => {
@@ -203,6 +227,65 @@ describe("getFightPageData", () => {
     const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
     expect(result!.fighterA.careerStats.sigStrikesLanded).toBe(0);
     expect(result!.fighterB.careerStats.knockdowns).toBe(0);
+  });
+
+  it("maps prediction and calibration rows to PredictionData and CalibrationData", async () => {
+    mockSelectQueue.push(
+      [LEAGUE],
+      [EVENT],
+      [FIGHTER_A, FIGHTER_B],
+      [FIGHT],
+      [STATS_A, STATS_B],
+      COMPLETED_FIGHTS,
+      [PREDICTION_ROW],
+      [CALIBRATION_ROW]
+    );
+
+    const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+
+    expect(result!.prediction).toEqual({
+      probFighterA: 0.65,
+      confident: true,
+      oneLine: "Pereira's striking volume tips the scales.",
+      modelVersion: "1.0.0",
+      calibrationBucket: "0.60-0.70",
+    });
+    expect(result!.calibration).toEqual({ realizedRate: 0.67, sampleSize: 88 });
+  });
+
+  it("returns prediction null and calibration null when no prediction row exists", async () => {
+    mockSelectQueue.push(
+      [LEAGUE],
+      [EVENT],
+      [FIGHTER_A, FIGHTER_B],
+      [FIGHT],
+      [STATS_A, STATS_B],
+      COMPLETED_FIGHTS,
+      []
+    );
+
+    const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+
+    expect(result!.prediction).toBeNull();
+    expect(result!.calibration).toBeNull();
+  });
+
+  it("returns calibration null when prediction exists but no calibration row matches", async () => {
+    mockSelectQueue.push(
+      [LEAGUE],
+      [EVENT],
+      [FIGHTER_A, FIGHTER_B],
+      [FIGHT],
+      [STATS_A, STATS_B],
+      COMPLETED_FIGHTS,
+      [PREDICTION_ROW],
+      []
+    );
+
+    const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+
+    expect(result!.prediction).not.toBeNull();
+    expect(result!.calibration).toBeNull();
   });
 
   it("calls cacheTag with events and fight fine tag", async () => {

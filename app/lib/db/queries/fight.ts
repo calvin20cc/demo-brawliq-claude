@@ -247,14 +247,14 @@ export async function getFightPageData(
   // 8. Calibration row for the matching weight class (optional)
   //    Gender column not used in 4.7 — take first match for weight class (Story 4.8 refines).
   let calibrationRow: typeof modelCalibration.$inferSelect | undefined;
-  if (predictionRow) {
+  if (predictionRow && fightRow.weightClass) {
     [calibrationRow] = await db
       .select()
       .from(modelCalibration)
       .where(
         and(
           eq(modelCalibration.modelVersion, predictionRow.modelVersion),
-          eq(modelCalibration.weightClass, fightRow.weightClass ?? "")
+          eq(modelCalibration.weightClass, fightRow.weightClass)
         )
       )
       .limit(1);

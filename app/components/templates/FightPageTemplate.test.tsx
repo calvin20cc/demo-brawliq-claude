@@ -234,6 +234,8 @@ describe("FightPageTemplate", () => {
     expect(
       screen.getByRole("img", { name: "BrawlIQ favors Jiri Prochazka with 65% probability." })
     ).toBeInTheDocument();
+    expect(screen.getByText("Pereira's striking volume tips the scales.")).toBeInTheDocument();
+    expect(screen.queryByText(/Calibration:/)).not.toBeInTheDocument();
   });
 
   it("renders PredictionWhy text when prediction has oneLine", () => {
@@ -282,6 +284,20 @@ describe("FightPageTemplate", () => {
   it("does not render CalibrationLine when confident=false", () => {
     render(<FightPageTemplate data={DATA_NO_CONFIDENT_PICK} />);
     expect(screen.queryByText(/Calibration:/)).not.toBeInTheDocument();
+  });
+
+  it("renders prediction for a completed fight", () => {
+    const data: FightPageData = {
+      ...DATA_COMPLETED,
+      prediction: PREDICTION,
+      calibration: CALIBRATION,
+    };
+    render(<FightPageTemplate data={data} />);
+    expect(
+      screen.getByRole("img", { name: "BrawlIQ favors Alex Pereira with 65% probability." })
+    ).toBeInTheDocument();
+    expect(screen.getByText("Pereira's striking volume tips the scales.")).toBeInTheDocument();
+    expect(screen.getByText("Calibration: 67% on Light Heavyweight · n=88")).toBeInTheDocument();
   });
 
   it("passes axe a11y with prediction data", async () => {
