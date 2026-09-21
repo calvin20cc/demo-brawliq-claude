@@ -36,4 +36,9 @@ describe("PredictionWhy", () => {
     const { container } = render(<PredictionWhy text="Edge in takedown defense." />);
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it("has no axe violations (loading state)", async () => {
+    const { container } = render(<PredictionWhy isLoading />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
 });

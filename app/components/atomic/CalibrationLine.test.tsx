@@ -38,6 +38,25 @@ describe("CalibrationLine", () => {
     expect(container.firstChild).toBeNull();
   });
 
+  it("returns null when subset is empty string", () => {
+    const { container } = render(
+      <CalibrationLine subset="" realizedRate={0.68} sampleSize={142} />
+    );
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("returns null when sampleSize is zero", () => {
+    const { container } = render(
+      <CalibrationLine subset="featherweight" realizedRate={0.68} sampleSize={0} />
+    );
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("clamps realizedRate above 1 to 100%", () => {
+    render(<CalibrationLine subset="lightweight" realizedRate={1.5} sampleSize={50} />);
+    expect(screen.getByText(/100%/)).toBeInTheDocument();
+  });
+
   it("returns null when realizedRate is missing", () => {
     const { container } = render(<CalibrationLine subset="featherweight" sampleSize={142} />);
     expect(container.firstChild).toBeNull();

@@ -1,6 +1,6 @@
 # Story 4.6: Build PredictionBar, PredictionWhy, CalibrationLine, NoConfidentPick, ProbabilityBadge
 
-Status: review
+Status: done
 
 ## Story
 
@@ -330,3 +330,22 @@ None — quality gate passed clean.
 ### Change Log
 
 - 2026-09-21: Implemented story 4.6 — rewrote PredictionBar, created PredictionWhy, CalibrationLine, NoConfidentPick, ProbabilityBadge. All 10 component files written, quality gate passed (542 tests, 0 errors).
+
+### Review Findings (2026-09-21)
+
+**Decision Needed:**
+- [x] [Review][Decision] PredictionBar track color — resolved: use `bg-prediction-other` per AC1 (user chose option 1)
+
+**Patches:**
+- [x] [Review][Patch] ProbabilityBadge: `aria-label` on bare `<span>` without `role` — added `role="img"` [ProbabilityBadge.tsx:22]
+- [x] [Review][Patch] PredictionBar: `probability` not clamped to [0,1] — clamped fill and aria-label [PredictionBar.tsx:47]
+- [x] [Review][Patch] ProbabilityBadge + buildAriaLabel: NaN/Infinity input renders visible "NaN%" — added `isFinite` guard [ProbabilityBadge.tsx:21, PredictionBar.tsx:25]
+- [x] [Review][Patch] CalibrationLine: empty string `subset=""` passes `== null` guard — changed to `!subset` [CalibrationLine.tsx:21]
+- [x] [Review][Patch] CalibrationLine: `sampleSize === 0` passes null guard — changed to `sampleSize <= 0` [CalibrationLine.tsx:21]
+- [x] [Review][Patch] PredictionBar: confidence band values unclamped — clamped `left` and `width` with `Math.max(0, ...)` [PredictionBar.tsx:69-70]
+- [x] [Review][Patch] CalibrationLine: `realizedRate` outside [0,1] not clamped — added `Math.min(1, Math.max(0, ...))` [CalibrationLine.tsx:23]
+- [x] [Review][Patch] NoConfidentPick: `message=""` bypasses `??` — changed to `||` [NoConfidentPick.tsx:15]
+- [x] [Review][Patch] PredictionBar: `result` variant has zero tests — added height + axe tests [PredictionBar.test.tsx]
+- [x] [Review][Patch] NoConfidentPick: test with custom `message` doesn't assert sub-line still renders — added assertion [NoConfidentPick.test.tsx]
+- [x] [Review][Patch] buildAriaLabel: placeholder label lacks trailing period — added period [PredictionBar.tsx:32]
+- [x] [Review][Patch] PredictionWhy: loading state not axe-tested — added axe test for loading state [PredictionWhy.test.tsx]

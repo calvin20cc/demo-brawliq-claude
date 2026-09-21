@@ -18,9 +18,11 @@ export function ProbabilityBadge({
   variant = "inline",
   className,
 }: ProbabilityBadgeProps) {
+  if (!isFinite(probability)) return null;
   const pct = Math.round(probability * 100);
   return (
     <span
+      role="img"
       aria-label={`${pct}% probability`}
       className={cn(
         "bg-surface-2 rounded-full font-mono tabular-nums text-text",

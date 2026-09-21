@@ -21,8 +21,9 @@ function buildAriaLabel(
   probability: number | undefined,
   favoredFighterName: string | undefined
 ): string {
-  if (probability === undefined) return "Prediction coming with the ML rollout";
-  const pct = Math.round(probability * 100);
+  if (probability === undefined || !isFinite(probability))
+    return "Prediction coming with the ML rollout.";
+  const pct = Math.min(100, Math.max(0, Math.round(probability * 100)));
   const fighter = favoredFighterName ?? "the favored fighter";
   return `BrawlIQ favors ${fighter} with ${pct}% probability.`;
 }
@@ -44,15 +45,16 @@ export function PredictionBar({
   }
 
   const ariaLabel = buildAriaLabel(probability, favoredFighterName);
-  const filledPct = probability !== undefined ? Math.round(probability * 100) : 0;
-  const showFill = probability !== undefined;
+  const filledPct =
+    probability !== undefined ? Math.min(100, Math.max(0, Math.round(probability * 100))) : 0;
+  const showFill = probability !== undefined && isFinite(probability);
   const showBand = showFill && confidenceLow !== undefined && confidenceHigh !== undefined;
 
   return (
     <div
       role="img"
       aria-label={ariaLabel}
-      className={cn("relative bg-surface-2 w-full rounded-full", height, className)}
+      className={cn("relative bg-prediction-other w-full rounded-full", height, className)}
     >
       {showFill && (
         <div
@@ -66,8 +68,8 @@ export function PredictionBar({
           aria-hidden="true"
           className="absolute inset-y-0 bg-prediction-confidence rounded-full"
           style={{
-            left: `${Math.round(confidenceLow! * 100)}%`,
-            width: `${Math.round((confidenceHigh! - confidenceLow!) * 100)}%`,
+            left: `${Math.max(0, Math.round(confidenceLow! * 100))}%`,
+            width: `${Math.max(0, Math.round((confidenceHigh! - confidenceLow!) * 100))}%`,
           }}
         />
       )}

@@ -8,7 +8,7 @@ describe("PredictionBar — empty (no props)", () => {
   it("renders with placeholder aria-label", () => {
     render(<PredictionBar />);
     expect(
-      screen.getByRole("img", { name: /prediction coming with the ml rollout/i })
+      screen.getByRole("img", { name: /prediction coming with the ml rollout\./i })
     ).toBeInTheDocument();
   });
 
@@ -77,6 +77,18 @@ describe("PredictionBar — confident=false", () => {
     expect(
       screen.queryByText("BrawlIQ doesn't have a confident pick on this one.")
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("PredictionBar — result variant", () => {
+  it("renders bar track at h-3 height class", () => {
+    const { container } = render(<PredictionBar variant="result" probability={0.65} />);
+    expect(container.firstChild).toHaveClass("h-3");
+  });
+
+  it("has no axe violations (result)", async () => {
+    const { container } = render(<PredictionBar variant="result" probability={0.65} />);
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 

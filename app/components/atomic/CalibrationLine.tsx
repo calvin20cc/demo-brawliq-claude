@@ -18,9 +18,9 @@ export function CalibrationLine({
   sampleSize,
   className,
 }: CalibrationLineProps) {
-  if (subset == null || realizedRate == null || sampleSize == null) return null;
+  if (!subset || realizedRate == null || sampleSize == null || sampleSize <= 0) return null;
 
-  const pct = Math.round(realizedRate * 100);
+  const pct = Math.round(Math.min(1, Math.max(0, realizedRate)) * 100);
   const isLowData = sampleSize < LOW_DATA_THRESHOLD;
 
   return (

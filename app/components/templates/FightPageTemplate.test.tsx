@@ -154,7 +154,7 @@ describe("FightPageTemplate", () => {
   it("renders prediction bar placeholder", () => {
     render(<FightPageTemplate data={DATA_SCHEDULED} />);
     expect(
-      screen.getByRole("img", { name: "Prediction coming with the ML rollout" })
+      screen.getByRole("img", { name: "Prediction coming with the ML rollout." })
     ).toBeInTheDocument();
   });
 

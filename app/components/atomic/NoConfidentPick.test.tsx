@@ -25,6 +25,11 @@ describe("NoConfidentPick", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("sub-line is always shown even with custom message", () => {
+    render(<NoConfidentPick message="Prediction temporarily unavailable." />);
+    expect(screen.getByText("Prediction withheld when confidence < 55%.")).toBeInTheDocument();
+  });
+
   it("has no axe violations", async () => {
     const { container } = render(<NoConfidentPick />);
     expect(await axe(container)).toHaveNoViolations();
