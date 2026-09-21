@@ -18,6 +18,7 @@ const eslintConfig = defineConfig([
     "_bmad-output/**",
     "_bmad/**",
     ".claude/**",
+    "packages/**/.venv/**",
   ]),
 ]);
 

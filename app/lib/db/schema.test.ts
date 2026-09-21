@@ -28,6 +28,7 @@ const EXPECTED_TABLES = [
   "revalidateIdempotencyKeys",
   "predictions",
   "predictionOutcomes",
+  "modelCalibration",
 ] as const;
 
 const factTables = ["fighters", "events", "fights", "rounds"] as const;

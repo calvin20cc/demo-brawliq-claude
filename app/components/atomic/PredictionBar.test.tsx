@@ -4,20 +4,79 @@ import { describe, expect, it } from "vitest";
 
 import { PredictionBar, PredictionBarSkeleton } from "./PredictionBar";
 
-describe("PredictionBar (stub)", () => {
-  it("renders with an accessible label", () => {
+describe("PredictionBar — empty (no props)", () => {
+  it("renders with placeholder aria-label", () => {
     render(<PredictionBar />);
-    expect(screen.getByRole("img", { name: /prediction coming/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: /prediction coming with the ml rollout/i })
+    ).toBeInTheDocument();
   });
 
-  it("has no axe violations (inline)", async () => {
+  it("has no axe violations (inline, empty)", async () => {
     const { container } = render(<PredictionBar variant="inline" />);
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it("has no axe violations (large)", async () => {
+  it("has no axe violations (large, empty)", async () => {
     const { container } = render(<PredictionBar variant="large" />);
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe("PredictionBar — with probability", () => {
+  it("sets correct fill width via inline style", () => {
+    const { container } = render(
+      <PredictionBar probability={0.72} favoredFighterName="Jones" variant="large" />
+    );
+    const fill = container.querySelector(".bg-prediction-favored");
+    expect(fill).toHaveStyle({ width: "72%" });
+  });
+
+  it("renders descriptive aria-label with fighter name and percentage", () => {
+    render(<PredictionBar probability={0.72} favoredFighterName="Jones" variant="large" />);
+    expect(
+      screen.getByRole("img", { name: /brawliq favors jones with 72% probability/i })
+    ).toBeInTheDocument();
+  });
+
+  it("renders descriptive aria-label without fighter name", () => {
+    render(<PredictionBar probability={0.6} variant="large" />);
+    expect(
+      screen.getByRole("img", { name: /brawliq favors the favored fighter with 60% probability/i })
+    ).toBeInTheDocument();
+  });
+
+  it("renders confidence band when low/high provided", () => {
+    const { container } = render(
+      <PredictionBar probability={0.72} confidenceLow={0.6} confidenceHigh={0.85} variant="large" />
+    );
+    const band = container.querySelector(".bg-prediction-confidence");
+    expect(band).toBeInTheDocument();
+    expect(band).toHaveStyle({ left: "60%", width: "25%" });
+  });
+
+  it("does not render confidence band when props absent", () => {
+    const { container } = render(<PredictionBar probability={0.72} variant="large" />);
+    expect(container.querySelector(".bg-prediction-confidence")).not.toBeInTheDocument();
+  });
+});
+
+describe("PredictionBar — confident=false", () => {
+  it("renders NoConfidentPick on large variant", () => {
+    render(<PredictionBar confident={false} variant="large" />);
+    expect(
+      screen.getByText("BrawlIQ doesn't have a confident pick on this one.")
+    ).toBeInTheDocument();
+    // The bar track should not be present
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+  });
+
+  it("renders bar on inline variant regardless of confident flag", () => {
+    render(<PredictionBar confident={false} probability={0.48} variant="inline" />);
+    expect(screen.getByRole("img")).toBeInTheDocument();
+    expect(
+      screen.queryByText("BrawlIQ doesn't have a confident pick on this one.")
+    ).not.toBeInTheDocument();
   });
 });
 
