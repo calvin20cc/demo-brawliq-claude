@@ -8,7 +8,7 @@ import hmac
 import json
 import time
 from datetime import UTC, datetime
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 from uuid import UUID
 
 import pytest
@@ -200,7 +200,7 @@ def test_poll_batch_processes_fights() -> None:
 
     mock_gen.assert_called_once_with(
         fight_id=UUID(FIGHT_ID),
-        model=mock_gen.call_args[1]["model"],
+        model=ANY,
         metadata={},
     )
     assert new_cursor > now

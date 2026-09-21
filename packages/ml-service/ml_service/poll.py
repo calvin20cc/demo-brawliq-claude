@@ -72,12 +72,15 @@ async def _poll_batch(
             log.warning("poll_invalid_uuid", id=fight_id_str)
             continue
 
-        await asyncio.to_thread(
-            _generate_and_store_prediction,
-            fight_id=fight_id,
-            model=model,
-            metadata=metadata,
-        )
+        try:
+            await asyncio.to_thread(
+                _generate_and_store_prediction,
+                fight_id=fight_id,
+                model=model,
+                metadata=metadata,
+            )
+        except Exception as exc:
+            log.error("poll_fight_error", fight_id=str(fight_id), error=repr(exc))
 
         # Advance cursor to this fight's created_at
         created_at_str = str(row.get("created_at", ""))

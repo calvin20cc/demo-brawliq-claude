@@ -13,7 +13,7 @@ from uuid import UUID
 import structlog
 from fastapi import APIRouter, BackgroundTasks, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ml_service.config import get_settings
 from ml_service.db import get_db
@@ -43,49 +43,52 @@ def _generate_and_store_prediction(
         log_ctx.error("prediction_failed", error=repr(exc))
         return
 
-    # Derive calibration_bucket
-    db = get_db()
-    fight_row_result = (
-        db.table("fights")
-        .select("weight_class")
-        .eq("id", str(fight_id))
-        .maybe_single()
-        .execute()
-    )
-    fight_data = fight_row_result.data if fight_row_result else None  # type: ignore[union-attr]
-    weight_class = str((fight_data or {}).get("weight_class") or "")
-    gender = "women" if "Women's" in weight_class else "men"
-    bin_min = compute_bin_min(min(result.raw_probability, 0.9))
-    calibration_bucket = f"{weight_class}:{gender}:{bin_min:.1f}"
-
-    band = {"low": result.confidence_band.low, "high": result.confidence_band.high}
-
-    # Derive one_line from top SHAP contribution
-    one_line: str | None = None
-    if result.top_contributions:
-        top = result.top_contributions[0]
-        direction = "Edge" if top.signed_contribution > 0 else "Deficit"
-        readable = top.feature_name.replace("fighter_a_minus_fighter_b_", "").replace(
-            "_", " "
+    try:
+        # Derive calibration_bucket
+        db = get_db()
+        fight_row_result = (
+            db.table("fights")
+            .select("weight_class")
+            .eq("id", str(fight_id))
+            .maybe_single()
+            .execute()
         )
-        one_line = f"{direction} in {readable}"
+        fight_data = fight_row_result.data if fight_row_result else None  # type: ignore[union-attr]
+        weight_class = str((fight_data or {}).get("weight_class") or "")
+        gender = "women" if "Women's" in weight_class else "men"
+        bin_min = compute_bin_min(min(result.raw_probability, 0.9))
+        calibration_bucket = f"{weight_class}:{gender}:{bin_min:.1f}"
 
-    db.table("predictions").upsert(
-        {
-            "fight_id": str(fight_id),
-            "prob_fighter_a": result.calibrated_probability,
-            "confidence_band": json.dumps(band),
-            "confident": result.confident,
-            "one_line": one_line,
-            "model_version": result.model_version,
-            "generated_at": result.generated_at.isoformat(),
-            "calibration_bucket": calibration_bucket,
-        },
-        on_conflict="fight_id,model_version",
-    ).execute()
+        band = {"low": result.confidence_band.low, "high": result.confidence_band.high}
 
-    log_ctx.info("prediction_stored", model_version=result.model_version)
-    revalidate_predictions(str(fight_id), result.model_version)
+        # Derive one_line from top SHAP contribution
+        one_line: str | None = None
+        if result.top_contributions:
+            top = result.top_contributions[0]
+            direction = "Edge" if top.signed_contribution > 0 else "Deficit"
+            readable = top.feature_name.replace(
+                "fighter_a_minus_fighter_b_", ""
+            ).replace("_", " ")
+            one_line = f"{direction} in {readable}"
+
+        db.table("predictions").upsert(
+            {
+                "fight_id": str(fight_id),
+                "prob_fighter_a": result.calibrated_probability,
+                "confidence_band": json.dumps(band),
+                "confident": result.confident,
+                "one_line": one_line,
+                "model_version": result.model_version,
+                "generated_at": result.generated_at.isoformat(),
+                "calibration_bucket": calibration_bucket,
+            },
+            on_conflict="fight_id,model_version",
+        ).execute()
+
+        log_ctx.info("prediction_stored", model_version=result.model_version)
+        revalidate_predictions(str(fight_id), result.model_version)
+    except Exception as exc:
+        log_ctx.error("prediction_store_failed", error=repr(exc))
 
 
 # ── HMAC validation ───────────────────────────────────────────────────────────
@@ -127,7 +130,7 @@ class FightsWebhookPayload(BaseModel):
     type: str
     table: str
     record: dict[str, Any]
-    schema_: str = "public"
+    schema_: str = Field(default="public", alias="schema")
     old_record: dict[str, Any] | None = None
 
     model_config = {"populate_by_name": True}
@@ -145,7 +148,18 @@ async def fights_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
 ) -> JSONResponse:
-    raw_body = (await request.body()).decode()
+    try:
+        raw_body = (await request.body()).decode()
+    except UnicodeDecodeError:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "type": "https://brawliq.com/errors/validation",
+                "title": "Bad Request",
+                "status": 400,
+                "detail": "Request body is not valid UTF-8.",
+            },
+        )
     settings = get_settings()
 
     if settings.webhook_secret is not None:
