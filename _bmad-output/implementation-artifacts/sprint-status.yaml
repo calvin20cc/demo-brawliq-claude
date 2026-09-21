@@ -35,7 +35,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-06-03
-last_updated: 2026-09-21  # story 4-6 created → ready-for-dev
+last_updated: 2026-09-21  # story 4-7 created → ready-for-dev
 # 2026-07-21: story 4-1 code review complete → done: 9 patches applied (AR24 fix, Literal type, Dockerfile hardening, Sentry flush, error response header)
 # 2026-06-03: story 1-1 moved review → done after code review (10 patches applied, 3 deferred)
 # 2026-06-03: story 1-2 created (backlog → ready-for-dev)
@@ -127,7 +127,7 @@ development_status:
   4-4-implement-v1-predict-and-v1-calibration-endpoints: review
   4-5-implement-webhook-listener-for-new-fight-events: review
   4-6-build-predictionbar-predictionwhy-calibrationline-noconfidentpick-probabilitybadge: done
-  4-7-integrate-predictions-into-fighthero-on-fight-pages: backlog
+  4-7-integrate-predictions-into-fighthero-on-fight-pages: ready-for-dev
   4-8-integrate-inline-predictions-into-fightcard-on-event-pages: backlog
   4-9-implement-post-fight-result-revealed-view: backlog
   4-10-graceful-degradation-when-ml-service-is-unavailable: backlog
