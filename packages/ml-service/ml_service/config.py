@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     """Absolute gap between raw_probability and calibrated_probability above which
     confident=False is triggered regardless of the probability band."""
 
+    ml_service_api_key: str | None = None
+    """Internal API key checked on /v1/* routes.
+    If None (local dev), auth check is skipped."""
+
 
 @lru_cache
 def get_settings() -> Settings:

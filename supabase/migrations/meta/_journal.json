@@ -71,6 +71,13 @@
       "when": 1758297600000,
       "tag": "0009_model_calibration",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1758384000000,
+      "tag": "0010_predictions_add_confident_one_line",
+      "breakpoints": true
     }
   ]
 }

@@ -196,6 +196,10 @@ export const predictions = pgTable(
     generatedAt: timestamp("generated_at", { withTimezone: true }).notNull(),
     // Probability bin label (e.g. "0.50-0.55"); values defined by 4.3.c calibration.
     calibrationBucket: text("calibration_bucket").notNull(),
+    // Whether the model is confident in this prediction (added in 4.4).
+    confident: boolean("confident").notNull().default(true),
+    // Human-readable one-liner derived from top SHAP contribution (nullable).
+    oneLine: text("one_line"),
   },
   (t) => [
     uniqueIndex("idx_predictions_fight_id_model_version").on(t.fightId, t.modelVersion),

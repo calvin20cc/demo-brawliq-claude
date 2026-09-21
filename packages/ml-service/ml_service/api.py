@@ -17,10 +17,14 @@ import joblib
 import sentry_sdk
 import structlog
 from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from .config import Settings, get_settings
 from .db import get_db
+from .models import InsufficientHistoryError
 from .observability import SERVICE_NAME, init_observability
 from .schemas import HealthResponse
 
@@ -112,6 +116,63 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+
+# ── RFC 7807 exception handlers (must be registered before middleware) ─────────
+
+
+@app.exception_handler(InsufficientHistoryError)
+async def insufficient_history_handler(
+    request: Request, exc: InsufficientHistoryError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content={
+            "type": "https://brawliq.com/errors/insufficient-history",
+            "title": "Insufficient Fighter History",
+            "status": 422,
+            "detail": str(exc),
+        },
+    )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(
+    request: Request, exc: StarletteHTTPException
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "type": f"https://brawliq.com/errors/http-{exc.status_code}",
+            "title": exc.detail,
+            "status": exc.status_code,
+            "detail": exc.detail,
+        },
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content={
+            "type": "https://brawliq.com/errors/validation",
+            "title": "Validation Error",
+            "status": 422,
+            "detail": str(exc.errors()),
+        },
+    )
+
+
+# ── Routers ───────────────────────────────────────────────────────────────────
+
+from .routers.calibration import router as calibration_router  # noqa: E402
+from .routers.predict import router as predict_router  # noqa: E402
+
+app.include_router(predict_router)
+app.include_router(calibration_router)
 
 
 class RequestIdMiddleware(BaseHTTPMiddleware):
