@@ -325,6 +325,79 @@ describe("FightCard", () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it("renders variant='result' (marker) for a completed fight with an outcome", () => {
+    render(
+      <FightCard
+        fighterA={FIGHTER_A}
+        fighterB={FIGHTER_B}
+        league="ufc"
+        weightClass="Featherweight"
+        status="completed"
+        eventDate={PAST_DATE}
+        result={{ winnerName: "Ilia Topuria", method: "KO/TKO", endRound: 2 }}
+        prediction={{ probability: 0.65, favoredFighterName: "Ilia Topuria", favoredWon: true }}
+      />
+    );
+    expect(
+      screen.getByRole("img", {
+        name: "BrawlIQ favors Ilia Topuria with 65% probability. Ilia Topuria won.",
+      })
+    ).toBeInTheDocument();
+  });
+
+  it("renders 'did not win' marker text for a completed fight where the favored fighter lost", () => {
+    render(
+      <FightCard
+        fighterA={FIGHTER_A}
+        fighterB={FIGHTER_B}
+        league="ufc"
+        weightClass="Featherweight"
+        status="completed"
+        eventDate={PAST_DATE}
+        result={{ winnerName: "Max Holloway", method: "Decision" }}
+        prediction={{ probability: 0.65, favoredFighterName: "Ilia Topuria", favoredWon: false }}
+      />
+    );
+    expect(
+      screen.getByRole("img", {
+        name: "BrawlIQ favors Ilia Topuria with 65% probability. Ilia Topuria did not win.",
+      })
+    ).toBeInTheDocument();
+  });
+
+  it("stays on variant='inline' (no marker) for a scheduled fight even with a prediction", () => {
+    render(
+      <FightCard
+        fighterA={FIGHTER_A}
+        fighterB={FIGHTER_B}
+        league="ufc"
+        weightClass="Featherweight"
+        status="scheduled"
+        prediction={{ probability: 0.65, favoredFighterName: "Ilia Topuria" }}
+      />
+    );
+    // No "won"/"did not win" suffix — favoredWon wasn't passed, and status isn't completed.
+    expect(
+      screen.getByRole("img", { name: "BrawlIQ favors Ilia Topuria with 65% probability." })
+    ).toBeInTheDocument();
+  });
+
+  it("has no axe violations with a result-revealed marker present", async () => {
+    const { container } = render(
+      <FightCard
+        fighterA={FIGHTER_A}
+        fighterB={FIGHTER_B}
+        league="ufc"
+        weightClass="Featherweight"
+        status="completed"
+        eventDate={PAST_DATE}
+        result={{ winnerName: "Ilia Topuria", method: "KO/TKO", endRound: 2 }}
+        prediction={{ probability: 0.65, favoredFighterName: "Ilia Topuria", favoredWon: true }}
+      />
+    );
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it("applies past opacity for cancelled fights regardless of event date", () => {
     const { container } = render(
       <FightCard

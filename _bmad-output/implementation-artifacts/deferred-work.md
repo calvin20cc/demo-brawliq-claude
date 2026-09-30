@@ -1,5 +1,12 @@
 # Deferred Work
 
+## Deferred from: code review of 4-9-implement-post-fight-result-revealed-view (2026-09-29)
+
+- **Outcome-storage failures are swallowed silently** (`webhooks.py`, `_store_prediction_outcome`) — Logged only, no retry/dead-letter/visible incompleteness flag. Consistent with `_generate_and_store_prediction`'s identical fire-and-forget error handling from Story 4.5; not unique to this diff. Proper observability/retry would be its own feature.
+- **`buildAriaLabel`'s contract doesn't type-enforce `favoredWon` requires `probability`** (`PredictionBar.tsx`) — Unreachable given all current call sites (favoredWon is only ever derived alongside a prediction, which always carries a probability), but worth hardening if a future caller decouples them.
+- **Marker's `4px` inset offset is a magic number coupled to the `size-2` dot class** (`PredictionBar.tsx`) — No test ties them together; if the dot size ever changes, the offset silently stops centering it. Cosmetic/test-hygiene, not a functional defect.
+- **Predictions dedup tiebreak (`desc(generatedAt), desc(id)`) gives cross-run stability, not semantic meaning, on a true tie** (`events.ts`) — Inherited unchanged from Story 4.8, not part of this diff; already accepted there as satisfying the actual goal (stop flapping across runs).
+
 ## Deferred from: code review of 4-8-integrate-inline-predictions-into-fightcard-on-event-pages (2026-09-24)
 
 - **`deriveGenderFromWeightClass` brittle exact-case/punctuation substring match** (`fight.ts`) — Silently misclassifies gender on any casing or apostrophe-glyph drift (e.g. `"WOMEN'S STRAWWEIGHT"`, curly `’` apostrophe), making the gender-filtered calibration query silently return no match. Decision: fix belongs at the ingest layer (normalize weight-class strings once, for every TS and Python consumer), not a TS-only patch. Deferred — needs its own ingest-normalization story; spans the ingest worker plus both TS and Python consumers, too large for a review-cycle patch.

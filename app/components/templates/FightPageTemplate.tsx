@@ -7,7 +7,11 @@ import { PredictionWhy } from "@/app/components/atomic/PredictionWhy";
 import { StatGrid, StatGridSkeleton } from "@/app/components/atomic/StatGrid";
 import type { StatGridFavored } from "@/app/components/atomic/StatGrid";
 import { cn } from "@/app/lib/utils/cn";
-import { deriveFavoredFighter } from "@/app/lib/utils/deriveFavoredFighter";
+import {
+  deriveFavoredFighter,
+  deriveFavoredWon,
+  isPredictionGraded,
+} from "@/app/lib/utils/deriveFavoredFighter";
 import { parseCalibrationBucket } from "@/app/lib/utils/parseCalibrationBucket";
 import type { CareerStats, FightPageData, FighterRecord } from "@/app/lib/db/queries/fight";
 
@@ -34,8 +38,18 @@ function perFightStr(n: number): string {
 // ── FightHero (internal sub-component) ───────────────────────────────────────
 
 function FightHero({ data }: { data: FightPageData }) {
-  const { fight, event, league, fighterA, fighterB, prediction, calibration } = data;
+  const { fight, event, league, fighterA, fighterB, prediction, calibration, outcome } = data;
   const eventHref = `/${league.slug}/event/${event.slug}`;
+
+  const favoredWon =
+    fight.status === "completed" && isPredictionGraded(prediction, outcome)
+      ? (deriveFavoredWon(
+          prediction!.probFighterA,
+          fighterA.fighter.id,
+          fighterB.fighter.id,
+          outcome!.actualWinnerId
+        ) ?? undefined)
+      : undefined;
 
   let resultLine: string | null = null;
   if (fight.status === "completed") {
@@ -105,7 +119,7 @@ function FightHero({ data }: { data: FightPageData }) {
 
       {/* Prediction */}
       <PredictionBar
-        variant="large"
+        variant={fight.status === "completed" ? "result" : "large"}
         {...(prediction
           ? deriveFavoredFighter(
               prediction.probFighterA,
@@ -114,6 +128,7 @@ function FightHero({ data }: { data: FightPageData }) {
             )
           : {})}
         confident={prediction?.confident}
+        favoredWon={favoredWon}
         {...(prediction ? (parseCalibrationBucket(prediction.calibrationBucket) ?? {}) : {})}
       />
       {prediction !== null && prediction.confident !== false && (

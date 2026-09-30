@@ -16,6 +16,7 @@ export interface FightCardPrediction {
   favoredFighterName?: string;
   confident?: boolean;
   oneLine?: string | null;
+  favoredWon?: boolean;
 }
 
 export interface FightCardProps {
@@ -113,10 +114,11 @@ export function FightCard({
 
       {/* Prediction */}
       <PredictionBar
-        variant="inline"
+        variant={status === "completed" ? "result" : "inline"}
         probability={prediction?.probability}
         favoredFighterName={prediction?.favoredFighterName}
         confident={prediction?.confident}
+        favoredWon={prediction?.favoredWon}
       />
       <PredictionWhy
         text={prediction && prediction.confident !== false ? prediction.oneLine : undefined}

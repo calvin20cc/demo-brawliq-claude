@@ -13,19 +13,26 @@ export interface PredictionBarProps {
   confidenceHigh?: number;
   /** From predictions.confident — false renders NoConfidentPick on the large variant. */
   confident?: boolean;
+  /** Whether the favored fighter actually won. Only rendered as a marker on variant="result". */
+  favoredWon?: boolean;
   variant?: "large" | "inline" | "result";
   className?: string;
 }
 
 function buildAriaLabel(
   probability: number | undefined,
-  favoredFighterName: string | undefined
+  favoredFighterName: string | undefined,
+  favoredWon: boolean | undefined
 ): string {
   if (probability === undefined || !isFinite(probability))
     return "Prediction coming with the ML rollout.";
   const pct = Math.min(100, Math.max(0, Math.round(probability * 100)));
   const fighter = favoredFighterName ?? "the favored fighter";
-  return `BrawlIQ favors ${fighter} with ${pct}% probability.`;
+  let label = `BrawlIQ favors ${fighter} with ${pct}% probability.`;
+  if (favoredWon !== undefined) {
+    label += favoredWon ? ` ${fighter} won.` : ` ${fighter} did not win.`;
+  }
+  return label;
 }
 
 export function PredictionBar({
@@ -34,6 +41,7 @@ export function PredictionBar({
   confidenceLow,
   confidenceHigh,
   confident,
+  favoredWon,
   variant = "inline",
   className,
 }: PredictionBarProps) {
@@ -44,11 +52,12 @@ export function PredictionBar({
     return <NoConfidentPick className={className} />;
   }
 
-  const ariaLabel = buildAriaLabel(probability, favoredFighterName);
+  const ariaLabel = buildAriaLabel(probability, favoredFighterName, favoredWon);
   const filledPct =
     probability !== undefined ? Math.min(100, Math.max(0, Math.round(probability * 100))) : 0;
   const showFill = probability !== undefined && isFinite(probability);
   const showBand = showFill && confidenceLow !== undefined && confidenceHigh !== undefined;
+  const showMarker = variant === "result" && favoredWon !== undefined;
 
   return (
     <div
@@ -73,17 +82,28 @@ export function PredictionBar({
           }}
         />
       )}
+      {showMarker && (
+        <div
+          aria-hidden="true"
+          className="bg-prediction-uncertain absolute top-1/2 size-2 -translate-y-1/2 rounded-full"
+          style={{ left: favoredWon ? "calc(100% - 4px)" : "0px" }}
+        />
+      )}
     </div>
   );
 }
 
-export function PredictionBarSkeleton({ variant = "inline" }: { variant?: "large" | "inline" }) {
+export function PredictionBarSkeleton({
+  variant = "inline",
+}: {
+  variant?: "large" | "inline" | "result";
+}) {
   return (
     <div
       aria-hidden="true"
       className={cn(
         "bg-surface-2 w-full animate-pulse rounded-full",
-        variant === "large" ? "h-3" : "h-1.5"
+        variant === "large" || variant === "result" ? "h-3" : "h-1.5"
       )}
     />
   );

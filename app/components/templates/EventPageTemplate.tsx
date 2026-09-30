@@ -2,7 +2,11 @@ import Link from "next/link";
 
 import { FightCard, FightCardSkeleton } from "@/app/components/composite/FightCard";
 import { cn } from "@/app/lib/utils/cn";
-import { deriveFavoredFighter } from "@/app/lib/utils/deriveFavoredFighter";
+import {
+  deriveFavoredFighter,
+  deriveFavoredWon,
+  isPredictionGraded,
+} from "@/app/lib/utils/deriveFavoredFighter";
 import type { EventPageData } from "@/app/lib/db/queries/events";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -30,6 +34,23 @@ export function EventPageTemplate({ data, className }: EventPageTemplateProps) {
     .filter(Boolean)
     .join("  ·  ");
 
+  // Roll-up tally: only "graded" fights count (see isPredictionGraded).
+  // The status check is defense-in-depth against a stale/premature outcome
+  // row on a non-completed fight — the query layer already gates on status,
+  // but this keeps the template from trusting that alone.
+  const gradedFights = fights.filter(
+    (ef) => ef.fight.status === "completed" && isPredictionGraded(ef.prediction, ef.outcome)
+  );
+  const correctCount = gradedFights.filter((ef) => {
+    const won = deriveFavoredWon(
+      ef.prediction!.probFighterA,
+      ef.fighterA.id,
+      ef.fighterB.id,
+      ef.outcome!.actualWinnerId
+    );
+    return won === true;
+  }).length;
+
   return (
     <article className={cn("flex flex-col gap-8", className)}>
       {/* ── Event header ─────────────────────────────────────────────────── */}
@@ -42,6 +63,11 @@ export function EventPageTemplate({ data, className }: EventPageTemplateProps) {
         <h1 className="font-display text-h1 text-text">{event.name}</h1>
         {kicker && (
           <p className="text-text-muted font-mono text-[11px] tracking-[0.1em]">{kicker}</p>
+        )}
+        {gradedFights.length > 0 && (
+          <p className="text-text-muted font-mono text-[11px] tracking-[0.1em]">
+            BrawlIQ went {correctCount}/{gradedFights.length} on this card
+          </p>
         )}
       </section>
 
@@ -78,6 +104,16 @@ export function EventPageTemplate({ data, className }: EventPageTemplateProps) {
                     ),
                     confident: ef.prediction.confident,
                     oneLine: ef.prediction.oneLine,
+                    favoredWon:
+                      ef.fight.status === "completed" &&
+                      isPredictionGraded(ef.prediction, ef.outcome)
+                        ? (deriveFavoredWon(
+                            ef.prediction.probFighterA,
+                            ef.fighterA.id,
+                            ef.fighterB.id,
+                            ef.outcome!.actualWinnerId
+                          ) ?? undefined)
+                        : undefined,
                   }
                 : undefined;
 

@@ -4,9 +4,16 @@ import { cacheLife, cacheTag } from "next/cache";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { db } from "@/app/lib/db/client";
-import { events, fighters, fights, leagues, predictions } from "@/app/lib/db/schema";
+import {
+  events,
+  fighters,
+  fights,
+  leagues,
+  predictionOutcomes,
+  predictions,
+} from "@/app/lib/db/schema";
 import type { Event, Fight, Fighter, League } from "@/app/lib/db/types";
-import type { PredictionData } from "@/app/lib/db/queries/fight";
+import type { PredictionData, PredictionOutcomeData } from "@/app/lib/db/queries/fight";
 
 // ── Exported types ────────────────────────────────────────────────────────────
 
@@ -15,6 +22,7 @@ export interface EventFight {
   fighterA: Fighter;
   fighterB: Fighter;
   prediction: PredictionData | null;
+  outcome: PredictionOutcomeData | null;
 }
 
 export interface EventPageData {
@@ -112,6 +120,22 @@ export async function getEventPageData(
     }
   }
 
+  // 6. Batch-fetch recorded outcomes for completed fights only (one query for
+  //    the whole card, mirroring fight.ts's status gate) — a fight can only
+  //    have an outcome once its result has actually landed, and gating here
+  //    (not just at render time) keeps a stale/premature row from ever
+  //    reaching a non-completed fight's card or the roll-up tally.
+  //    At most one row per fight (UNIQUE on fight_id) — no reduction needed.
+  const completedFightIds = fightRows.filter((f) => f.status === "completed").map((f) => f.id);
+  const outcomeRows =
+    completedFightIds.length > 0
+      ? await db
+          .select()
+          .from(predictionOutcomes)
+          .where(inArray(predictionOutcomes.fightId, completedFightIds))
+      : [];
+  const outcomeMap = new Map(outcomeRows.map((row) => [row.fightId, row]));
+
   // Fights with missing fighter rows are silently skipped (data integrity guard)
   const enrichedFights: EventFight[] = fightRows.flatMap((fight) => {
     const fighterA = fighterMap.get(fight.fighterAId);
@@ -125,9 +149,14 @@ export async function getEventPageData(
           oneLine: predictionRow.oneLine,
           modelVersion: predictionRow.modelVersion,
           calibrationBucket: predictionRow.calibrationBucket,
+          generatedAt: predictionRow.generatedAt,
         }
       : null;
-    return [{ fight, fighterA, fighterB, prediction }];
+    const outcomeRow = outcomeMap.get(fight.id);
+    const outcome: PredictionOutcomeData | null = outcomeRow
+      ? { actualWinnerId: outcomeRow.actualWinnerId, completedAt: outcomeRow.completedAt }
+      : null;
+    return [{ fight, fighterA, fighterB, prediction, outcome }];
   });
 
   return { event: eventRow, fights: enrichedFights, league: leagueRow };

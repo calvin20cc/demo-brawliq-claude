@@ -34,6 +34,12 @@ def _sign(secret: str, body: str) -> str:
     return f"Bearer {ts}.{sig}"
 
 
+def _set_existing_outcome(mock_db: MagicMock, data: dict[str, str] | None) -> None:
+    """Configure mock_db.table(...).select().eq().maybe_single().execute().data."""
+    chain = mock_db.table.return_value.select.return_value.eq.return_value
+    chain.maybe_single.return_value.execute.return_value.data = data
+
+
 # ── POST /webhooks/fights ─────────────────────────────────────────────────────
 
 
@@ -119,10 +125,11 @@ def test_webhook_202_no_secret_set(client: TestClient) -> None:
     assert response.json()["queued"] is True
 
 
-def test_webhook_202_non_insert_event(client: TestClient) -> None:
+def test_webhook_202_unhandled_event(client: TestClient) -> None:
+    """DELETE (any type other than INSERT/UPDATE) is rejected, not just non-INSERT."""
     payload = json.dumps(
         {
-            "type": "UPDATE",
+            "type": "DELETE",
             "table": "fights",
             "schema": "public",
             "record": {"id": FIGHT_ID},
@@ -137,7 +144,208 @@ def test_webhook_202_non_insert_event(client: TestClient) -> None:
 
     assert response.status_code == 202
     assert response.json()["queued"] is False
-    assert response.json()["reason"] == "not_an_insert"
+    assert response.json()["reason"] == "not_a_fights_change"
+
+
+def test_webhook_202_unhandled_table(client: TestClient) -> None:
+    payload = json.dumps(
+        {
+            "type": "INSERT",
+            "table": "events",
+            "schema": "public",
+            "record": {"id": FIGHT_ID},
+            "old_record": None,
+        }
+    )
+    response = client.post(
+        "/webhooks/fights",
+        content=payload,
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 202
+    assert response.json()["queued"] is False
+    assert response.json()["reason"] == "not_a_fights_change"
+
+
+def test_webhook_202_update_completed_stores_outcome(client: TestClient) -> None:
+    payload = json.dumps(
+        {
+            "type": "UPDATE",
+            "table": "fights",
+            "schema": "public",
+            "record": {
+                "id": FIGHT_ID,
+                "status": "completed",
+                "winner_id": FIGHT_ID_2,
+            },
+            "old_record": {"id": FIGHT_ID, "status": "scheduled"},
+        }
+    )
+
+    with (
+        patch("ml_service.routers.webhooks._generate_and_store_prediction") as mock_gen,
+        patch("ml_service.routers.webhooks._store_prediction_outcome") as mock_outcome,
+    ):
+        response = client.post(
+            "/webhooks/fights",
+            content=payload,
+            headers={"Content-Type": "application/json"},
+        )
+
+    assert response.status_code == 202
+    assert response.json()["queued"] is True
+    mock_gen.assert_called_once()
+    mock_outcome.assert_called_once_with(
+        fight_id=UUID(FIGHT_ID),
+        record={"id": FIGHT_ID, "status": "completed", "winner_id": FIGHT_ID_2},
+    )
+
+
+def test_webhook_202_insert_completed_stores_outcome(client: TestClient) -> None:
+    """Common real-world path: UFCStats only ingests completed events, so most
+    results arrive via INSERT, not UPDATE."""
+    payload = json.dumps(
+        {
+            "type": "INSERT",
+            "table": "fights",
+            "schema": "public",
+            "record": {
+                "id": FIGHT_ID,
+                "status": "completed",
+                "winner_id": FIGHT_ID_2,
+            },
+            "old_record": None,
+        }
+    )
+
+    with (
+        patch("ml_service.routers.webhooks._generate_and_store_prediction") as mock_gen,
+        patch("ml_service.routers.webhooks._store_prediction_outcome") as mock_outcome,
+    ):
+        response = client.post(
+            "/webhooks/fights",
+            content=payload,
+            headers={"Content-Type": "application/json"},
+        )
+
+    assert response.status_code == 202
+    mock_gen.assert_called_once()
+    mock_outcome.assert_called_once()
+
+
+def test_webhook_202_update_scheduled_no_outcome(client: TestClient) -> None:
+    payload = json.dumps(
+        {
+            "type": "UPDATE",
+            "table": "fights",
+            "schema": "public",
+            "record": {"id": FIGHT_ID, "status": "scheduled"},
+            "old_record": {"id": FIGHT_ID, "status": "scheduled"},
+        }
+    )
+
+    with (
+        patch("ml_service.routers.webhooks._generate_and_store_prediction") as mock_gen,
+        patch("ml_service.routers.webhooks._store_prediction_outcome") as mock_outcome,
+    ):
+        response = client.post(
+            "/webhooks/fights",
+            content=payload,
+            headers={"Content-Type": "application/json"},
+        )
+
+    assert response.status_code == 202
+    mock_gen.assert_called_once()
+    mock_outcome.assert_not_called()
+
+
+# ── _store_prediction_outcome ─────────────────────────────────────────────────
+
+
+def test_store_prediction_outcome_upserts_and_revalidates() -> None:
+    from ml_service.routers.webhooks import _store_prediction_outcome
+
+    mock_db = MagicMock()
+    # No existing row -> this is the first time we've seen this fight's outcome.
+    _set_existing_outcome(mock_db, None)
+
+    with (
+        patch("ml_service.routers.webhooks.get_db", return_value=mock_db),
+        patch("ml_service.routers.webhooks.revalidate_predictions") as mock_revalidate,
+    ):
+        _store_prediction_outcome(
+            fight_id=UUID(FIGHT_ID),
+            record={"id": FIGHT_ID, "status": "completed", "winner_id": FIGHT_ID_2},
+        )
+
+    assert mock_db.table.call_count == 2
+    mock_db.table.assert_called_with("prediction_outcomes")
+    upsert_call = mock_db.table.return_value.upsert
+    upsert_call.assert_called_once()
+    upserted_row = upsert_call.call_args[0][0]
+    assert upserted_row["fight_id"] == FIGHT_ID
+    assert upserted_row["actual_winner_id"] == FIGHT_ID_2
+    assert "completed_at" in upserted_row
+    assert upsert_call.call_args[1]["on_conflict"] == "fight_id"
+    mock_revalidate.assert_called_once_with(FIGHT_ID, "outcome")
+
+
+def test_store_prediction_outcome_preserves_completed_at_on_repeat_call() -> None:
+    """A redundant call (duplicate delivery, or a winner_id correction that
+    leaves status "completed") must not restamp completed_at."""
+    from ml_service.routers.webhooks import _store_prediction_outcome
+
+    mock_db = MagicMock()
+    # Existing row found -> this fight's outcome was already recorded once.
+    _set_existing_outcome(mock_db, {"fight_id": FIGHT_ID})
+
+    with (
+        patch("ml_service.routers.webhooks.get_db", return_value=mock_db),
+        patch("ml_service.routers.webhooks.revalidate_predictions"),
+    ):
+        _store_prediction_outcome(
+            fight_id=UUID(FIGHT_ID),
+            record={"id": FIGHT_ID, "status": "completed", "winner_id": FIGHT_ID_2},
+        )
+
+    upserted_row = mock_db.table.return_value.upsert.call_args[0][0]
+    assert "completed_at" not in upserted_row
+    assert upserted_row["actual_winner_id"] == FIGHT_ID_2
+
+
+def test_store_prediction_outcome_null_winner_for_draw() -> None:
+    """No winner_id key (draw/no-contest) upserts a null actual_winner_id."""
+    from ml_service.routers.webhooks import _store_prediction_outcome
+
+    mock_db = MagicMock()
+    _set_existing_outcome(mock_db, None)
+
+    with (
+        patch("ml_service.routers.webhooks.get_db", return_value=mock_db),
+        patch("ml_service.routers.webhooks.revalidate_predictions"),
+    ):
+        _store_prediction_outcome(
+            fight_id=UUID(FIGHT_ID),
+            record={"id": FIGHT_ID, "status": "completed"},
+        )
+
+    upserted_row = mock_db.table.return_value.upsert.call_args[0][0]
+    assert upserted_row["actual_winner_id"] is None
+
+
+def test_store_prediction_outcome_swallows_errors() -> None:
+    """A DB error must not raise out of the background task."""
+    from ml_service.routers.webhooks import _store_prediction_outcome
+
+    with patch(
+        "ml_service.routers.webhooks.get_db", side_effect=RuntimeError("db down")
+    ):
+        _store_prediction_outcome(
+            fight_id=UUID(FIGHT_ID),
+            record={"id": FIGHT_ID, "status": "completed", "winner_id": FIGHT_ID_2},
+        )
+    # No exception propagated — test passes simply by not raising.
 
 
 # ── revalidate_predictions ────────────────────────────────────────────────────

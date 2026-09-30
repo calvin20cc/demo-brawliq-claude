@@ -1,4 +1,9 @@
-"""POST /webhooks/fights — Supabase fights INSERT webhook listener."""
+"""POST /webhooks/fights — Supabase fights INSERT/UPDATE webhook listener.
+
+Handles two concerns: (1) queues prediction generation for any fights change
+(unconditional on status, unchanged since Story 4.5), and (2) when a fight's
+status is "completed", UPSERTs prediction_outcomes with the actual winner.
+"""
 
 from __future__ import annotations
 
@@ -7,6 +12,7 @@ import hmac
 import json
 import secrets
 import time
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -89,6 +95,40 @@ def _generate_and_store_prediction(
         revalidate_predictions(str(fight_id), result.model_version)
     except Exception as exc:
         log_ctx.error("prediction_store_failed", error=repr(exc))
+
+
+def _store_prediction_outcome(fight_id: UUID, record: dict[str, Any]) -> None:
+    """UPSERT prediction_outcomes when a fight's result lands.
+
+    Idempotent: `completed_at` is stamped only the first time this fight's
+    outcome is recorded. A later redundant call (a duplicate webhook delivery,
+    or a correction to winner_id/method that leaves status "completed") only
+    updates actual_winner_id — it does not restamp completed_at to "now",
+    which would otherwise silently lose the true completion time.
+    """
+    log_ctx = log.bind(fight_id=str(fight_id))
+    try:
+        db = get_db()
+        existing = (
+            db.table("prediction_outcomes")
+            .select("fight_id")
+            .eq("fight_id", str(fight_id))
+            .maybe_single()
+            .execute()
+        )
+        payload: dict[str, Any] = {
+            "fight_id": str(fight_id),
+            "actual_winner_id": record.get("winner_id"),
+        }
+        if not (existing and existing.data):
+            payload["completed_at"] = datetime.now(UTC).isoformat()
+        db.table("prediction_outcomes").upsert(
+            payload, on_conflict="fight_id"
+        ).execute()
+        log_ctx.info("prediction_outcome_stored")
+        revalidate_predictions(str(fight_id), "outcome")
+    except Exception as exc:
+        log_ctx.error("prediction_outcome_store_failed", error=repr(exc))
 
 
 # ── HMAC validation ───────────────────────────────────────────────────────────
@@ -188,10 +228,10 @@ async def fights_webhook(
             },
         )
 
-    if payload.type != "INSERT" or payload.table != "fights":
+    if payload.table != "fights" or payload.type not in ("INSERT", "UPDATE"):
         return JSONResponse(
             status_code=202,
-            content={"queued": False, "reason": "not_an_insert"},
+            content={"queued": False, "reason": "not_a_fights_change"},
         )
 
     fight_id_str = payload.record.get("id")
@@ -215,6 +255,13 @@ async def fights_webhook(
         model=request.app.state.model,
         metadata=request.app.state.model_metadata,
     )
+
+    if payload.record.get("status") == "completed":
+        background_tasks.add_task(
+            _store_prediction_outcome,
+            fight_id=fight_id,
+            record=payload.record,
+        )
 
     log.info("webhook_fight_queued", fight_id=str(fight_id))
     return JSONResponse(

@@ -110,6 +110,7 @@ const DATA_SCHEDULED: FightPageData = {
   fighterB: { fighter: FIGHTER_B, record: RECORD_B, careerStats: ZERO_STATS },
   prediction: null,
   calibration: null,
+  outcome: null,
 };
 const DATA_COMPLETED: FightPageData = { ...DATA_SCHEDULED, fight: FIGHT_COMPLETED };
 
@@ -119,6 +120,7 @@ const PREDICTION = {
   oneLine: "Pereira's striking volume tips the scales.",
   modelVersion: "1.0.0",
   calibrationBucket: "0.60-0.70",
+  generatedAt: new Date("2026-09-01T00:00:00Z"),
 };
 const CALIBRATION = { realizedRate: 0.67, sampleSize: 88 };
 const DATA_WITH_PREDICTION: FightPageData = {
@@ -302,6 +304,93 @@ describe("FightPageTemplate", () => {
 
   it("passes axe a11y with prediction data", async () => {
     const { container } = render(<FightPageTemplate data={DATA_WITH_PREDICTION} />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  // ── Result-revealed integration (Story 4.9) ───────────────────────────────
+
+  it("renders the result-variant marker (favoredWon=true) when the favored fighter won", () => {
+    const data: FightPageData = {
+      ...DATA_COMPLETED,
+      prediction: PREDICTION, // probFighterA=0.65 >= 0.5 -> favors fighter A ("fa")
+      calibration: CALIBRATION,
+      outcome: { actualWinnerId: "fa", completedAt: new Date("2026-09-05T00:00:00Z") },
+    };
+    render(<FightPageTemplate data={data} />);
+    expect(
+      screen.getByRole("img", {
+        name: "BrawlIQ favors Alex Pereira with 65% probability. Alex Pereira won.",
+      })
+    ).toBeInTheDocument();
+  });
+
+  it("renders the result-variant marker (favoredWon=false) when the non-favored fighter won", () => {
+    const data: FightPageData = {
+      ...DATA_COMPLETED,
+      prediction: PREDICTION,
+      calibration: CALIBRATION,
+      outcome: { actualWinnerId: "fb", completedAt: new Date("2026-09-05T00:00:00Z") },
+    };
+    render(<FightPageTemplate data={data} />);
+    expect(
+      screen.getByRole("img", {
+        name: "BrawlIQ favors Alex Pereira with 65% probability. Alex Pereira did not win.",
+      })
+    ).toBeInTheDocument();
+  });
+
+  it("does not render a marker when confident is false (excluded from grading)", () => {
+    const data: FightPageData = {
+      ...DATA_COMPLETED,
+      prediction: { ...PREDICTION, confident: false },
+      calibration: CALIBRATION,
+      outcome: { actualWinnerId: "fa", completedAt: new Date("2026-09-05T00:00:00Z") },
+    };
+    render(<FightPageTemplate data={data} />);
+    // "result" variant doesn't swap to NoConfidentPick (that's "large"-only),
+    // so the bar still renders, but with no won/did-not-win suffix.
+    expect(
+      screen.getByRole("img", { name: "BrawlIQ favors Alex Pereira with 65% probability." })
+    ).toBeInTheDocument();
+  });
+
+  it("does not render a marker when the prediction was generated at/after the outcome (post-hoc)", () => {
+    const data: FightPageData = {
+      ...DATA_COMPLETED,
+      prediction: { ...PREDICTION, generatedAt: new Date("2026-09-10T00:00:00Z") },
+      calibration: CALIBRATION,
+      outcome: { actualWinnerId: "fa", completedAt: new Date("2026-09-05T00:00:00Z") },
+    };
+    render(<FightPageTemplate data={data} />);
+    expect(
+      screen.getByRole("img", { name: "BrawlIQ favors Alex Pereira with 65% probability." })
+    ).toBeInTheDocument();
+  });
+
+  it("renders no marker sentence for a completed fight with no recorded outcome yet", () => {
+    render(<FightPageTemplate data={DATA_COMPLETED} />);
+    // DATA_COMPLETED has no prediction/outcome — placeholder aria-label, no "won"/"did not win" text.
+    expect(
+      screen.getByRole("img", { name: "Prediction coming with the ML rollout." })
+    ).toBeInTheDocument();
+  });
+
+  it("keeps variant='large' semantics (no marker) for a scheduled fight with a prediction", () => {
+    render(<FightPageTemplate data={DATA_WITH_PREDICTION} />);
+    // No outcome on DATA_WITH_PREDICTION (scheduled fight) -> no won/did-not-win suffix.
+    expect(
+      screen.getByRole("img", { name: "BrawlIQ favors Alex Pereira with 65% probability." })
+    ).toBeInTheDocument();
+  });
+
+  it("passes axe a11y with a result-revealed marker present", async () => {
+    const data: FightPageData = {
+      ...DATA_COMPLETED,
+      prediction: PREDICTION,
+      calibration: CALIBRATION,
+      outcome: { actualWinnerId: "fa", completedAt: new Date("2026-09-05T00:00:00Z") },
+    };
+    const { container } = render(<FightPageTemplate data={data} />);
     expect(await axe(container)).toHaveNoViolations();
   });
 

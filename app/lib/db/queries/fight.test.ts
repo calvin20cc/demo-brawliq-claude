@@ -142,6 +142,12 @@ const CALIBRATION_ROW = {
   realizedRate: 0.67,
   sampleSize: 88,
 };
+const PREDICTION_OUTCOME_ROW = {
+  fightId: "fi1",
+  actualWinnerId: "fa",
+  completedAt: new Date("2026-09-05T00:00:00Z"),
+};
+const SCHEDULED_FIGHT = { ...FIGHT, status: "scheduled" as const, winnerId: null, method: null };
 const COMPLETED_FIGHTS = [
   { fighterAId: "fa", fighterBId: "fb", winnerId: "fa", method: "KO" },
   { fighterAId: "fc", fighterBId: "fa", winnerId: "fa", method: "Decision" },
@@ -255,8 +261,67 @@ describe("getFightPageData", () => {
       oneLine: "Pereira's striking volume tips the scales.",
       modelVersion: "1.0.0",
       calibrationBucket: "0.60-0.70",
+      generatedAt: new Date("2026-09-01T00:00:00Z"),
     });
     expect(result!.calibration).toEqual({ realizedRate: 0.67, sampleSize: 88 });
+  });
+
+  it("maps the recorded outcome row to PredictionOutcomeData for a completed fight", async () => {
+    mockSelectQueue.push(
+      [LEAGUE],
+      [EVENT],
+      [FIGHTER_A, FIGHTER_B],
+      [FIGHT],
+      [STATS_A, STATS_B],
+      COMPLETED_FIGHTS,
+      [], // no prediction row
+      [PREDICTION_OUTCOME_ROW]
+    );
+
+    const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+
+    expect(result!.outcome).toEqual({
+      actualWinnerId: "fa",
+      completedAt: new Date("2026-09-05T00:00:00Z"),
+    });
+  });
+
+  it("returns outcome null when no outcome row exists for a completed fight", async () => {
+    mockSelectQueue.push(
+      [LEAGUE],
+      [EVENT],
+      [FIGHTER_A, FIGHTER_B],
+      [FIGHT],
+      [STATS_A, STATS_B],
+      COMPLETED_FIGHTS,
+      [],
+      []
+    );
+
+    const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+
+    expect(result!.outcome).toBeNull();
+  });
+
+  it("skips the outcome query entirely for a non-completed fight", async () => {
+    // Sentinel: would be wrongly consumed by an outcome query if the
+    // status === "completed" gate broke and it fired anyway.
+    const SENTINEL = [{ sentinel: true }];
+    mockSelectQueue.push(
+      [LEAGUE],
+      [EVENT],
+      [FIGHTER_A, FIGHTER_B],
+      [SCHEDULED_FIGHT],
+      [STATS_A, STATS_B],
+      [], // COMPLETED_FIGHTS
+      [], // predictionRow query (step 7 always runs) — empty, no prediction
+      SENTINEL
+    );
+
+    const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+
+    expect(result!.outcome).toBeNull();
+    expect(mockSelectQueue).toEqual([SENTINEL]);
   });
 
   it("returns prediction null and calibration null when no prediction row exists", async () => {

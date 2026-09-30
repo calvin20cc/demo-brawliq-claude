@@ -90,6 +90,82 @@ describe("PredictionBar — result variant", () => {
     const { container } = render(<PredictionBar variant="result" probability={0.65} />);
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  it("renders no marker when favoredWon is omitted", () => {
+    const { container } = render(<PredictionBar variant="result" probability={0.65} />);
+    expect(container.querySelector(".bg-prediction-uncertain")).not.toBeInTheDocument();
+  });
+
+  it("renders the marker at the right edge when favoredWon is true", () => {
+    const { container } = render(
+      <PredictionBar variant="result" probability={0.65} favoredWon={true} />
+    );
+    const marker = container.querySelector(".bg-prediction-uncertain");
+    expect(marker).toBeInTheDocument();
+    expect(marker).toHaveStyle({ left: "calc(100% - 4px)" });
+  });
+
+  it("renders the marker at the left edge when favoredWon is false", () => {
+    const { container } = render(
+      <PredictionBar variant="result" probability={0.65} favoredWon={false} />
+    );
+    const marker = container.querySelector(".bg-prediction-uncertain");
+    expect(marker).toBeInTheDocument();
+    expect(marker).toHaveStyle({ left: "0px" });
+  });
+
+  it("does not render a marker on inline variant even if favoredWon is passed", () => {
+    const { container } = render(
+      <PredictionBar variant="inline" probability={0.65} favoredWon={true} />
+    );
+    expect(container.querySelector(".bg-prediction-uncertain")).not.toBeInTheDocument();
+  });
+
+  it("does not render a marker on large variant even if favoredWon is passed", () => {
+    const { container } = render(
+      <PredictionBar variant="large" probability={0.65} favoredWon={true} />
+    );
+    expect(container.querySelector(".bg-prediction-uncertain")).not.toBeInTheDocument();
+  });
+
+  it("appends outcome text to the aria-label when favoredWon is present", () => {
+    render(
+      <PredictionBar
+        variant="result"
+        probability={0.65}
+        favoredFighterName="Jones"
+        favoredWon={true}
+      />
+    );
+    expect(
+      screen.getByRole("img", {
+        name: "BrawlIQ favors Jones with 65% probability. Jones won.",
+      })
+    ).toBeInTheDocument();
+  });
+
+  it("appends a 'did not win' sentence when favoredWon is false", () => {
+    render(
+      <PredictionBar
+        variant="result"
+        probability={0.65}
+        favoredFighterName="Jones"
+        favoredWon={false}
+      />
+    );
+    expect(
+      screen.getByRole("img", {
+        name: "BrawlIQ favors Jones with 65% probability. Jones did not win.",
+      })
+    ).toBeInTheDocument();
+  });
+
+  it("has no axe violations (result, with marker)", async () => {
+    const { container } = render(
+      <PredictionBar variant="result" probability={0.65} favoredWon={true} />
+    );
+    expect(await axe(container)).toHaveNoViolations();
+  });
 });
 
 describe("PredictionBarSkeleton", () => {
@@ -105,6 +181,16 @@ describe("PredictionBarSkeleton", () => {
 
   it("has no axe violations (large)", async () => {
     const { container } = render(<PredictionBarSkeleton variant="large" />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("renders at h-3 height for the result variant", () => {
+    const { container } = render(<PredictionBarSkeleton variant="result" />);
+    expect(container.firstChild).toHaveClass("h-3");
+  });
+
+  it("has no axe violations (result)", async () => {
+    const { container } = render(<PredictionBarSkeleton variant="result" />);
     expect(await axe(container)).toHaveNoViolations();
   });
 });

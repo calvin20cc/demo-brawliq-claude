@@ -11,6 +11,7 @@ import {
   fights,
   leagues,
   modelCalibration,
+  predictionOutcomes,
   predictions,
   rounds,
 } from "@/app/lib/db/schema";
@@ -45,11 +46,17 @@ export interface PredictionData {
   oneLine: string | null;
   modelVersion: string;
   calibrationBucket: string;
+  generatedAt: Date;
 }
 
 export interface CalibrationData {
   realizedRate: number;
   sampleSize: number;
+}
+
+export interface PredictionOutcomeData {
+  actualWinnerId: string | null;
+  completedAt: Date;
 }
 
 export interface FightPageData {
@@ -60,6 +67,7 @@ export interface FightPageData {
   fighterB: FightPageFighter;
   prediction: PredictionData | null;
   calibration: CalibrationData | null;
+  outcome: PredictionOutcomeData | null;
 }
 
 // ── Sitemap queries ───────────────────────────────────────────────────────────
@@ -291,6 +299,17 @@ export async function getFightPageData(
     );
   }
 
+  // 9. Recorded outcome (optional — only exists once the webhook has processed
+  //    the result). Skipped entirely for non-completed fights.
+  let outcomeRow: typeof predictionOutcomes.$inferSelect | undefined;
+  if (fightRow.status === "completed") {
+    [outcomeRow] = await db
+      .select()
+      .from(predictionOutcomes)
+      .where(eq(predictionOutcomes.fightId, fightRow.id))
+      .limit(1);
+  }
+
   return {
     fight: fightRow,
     event: eventRow,
@@ -312,10 +331,14 @@ export async function getFightPageData(
           oneLine: predictionRow.oneLine,
           modelVersion: predictionRow.modelVersion,
           calibrationBucket: predictionRow.calibrationBucket,
+          generatedAt: predictionRow.generatedAt,
         }
       : null,
     calibration: calibrationRow
       ? { realizedRate: calibrationRow.realizedRate, sampleSize: calibrationRow.sampleSize }
+      : null,
+    outcome: outcomeRow
+      ? { actualWinnerId: outcomeRow.actualWinnerId, completedAt: outcomeRow.completedAt }
       : null,
   };
 }

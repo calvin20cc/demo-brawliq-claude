@@ -135,6 +135,14 @@ const PREDICTION_ROW_TIE_OLDER_ID = {
   probFighterA: 0.55,
 };
 
+const OUTCOME_ROW = {
+  fightId: "fi1",
+  actualWinnerId: "fa",
+  completedAt: new Date("2026-09-05T00:00:00Z"),
+};
+
+const FIGHT_COMPLETED = { ...FIGHT, status: "completed" as const, winnerId: "fa", method: "KO" };
+
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 beforeEach(() => {
@@ -197,6 +205,7 @@ describe("getEventPageData", () => {
         oneLine: "Pereira's striking volume tips the scales.",
         modelVersion: "1.0.0",
         calibrationBucket: "0.60-0.70",
+        generatedAt: new Date("2026-09-01T00:00:00Z"),
       });
     });
 
@@ -267,6 +276,70 @@ describe("getEventPageData", () => {
       mockSelectQueue.push([LEAGUE], [EVENT], [FIGHT], [FIGHTER_A, FIGHTER_B], [PREDICTION_ROW]);
       await getEventPageData("ufc", "ufc-300");
       expect(cacheTag).toHaveBeenCalledWith("events", "predictions", "event:ufc-300");
+    });
+  });
+
+  describe("event with recorded outcomes", () => {
+    it("maps a fight's outcome row to PredictionOutcomeData", async () => {
+      mockSelectQueue.push(
+        [LEAGUE],
+        [EVENT],
+        [FIGHT_COMPLETED],
+        [FIGHTER_A, FIGHTER_B],
+        [], // no prediction
+        [OUTCOME_ROW]
+      );
+      const result = await getEventPageData("ufc", "ufc-300");
+      expect(result!.fights[0].outcome).toEqual({
+        actualWinnerId: "fa",
+        completedAt: new Date("2026-09-05T00:00:00Z"),
+      });
+    });
+
+    it("returns outcome null when no outcome row matches the fight", async () => {
+      mockSelectQueue.push([LEAGUE], [EVENT], [FIGHT_COMPLETED], [FIGHTER_A, FIGHTER_B], [], []);
+      const result = await getEventPageData("ufc", "ufc-300");
+      expect(result!.fights[0].outcome).toBeNull();
+    });
+
+    it("batch-fetches outcomes for multiple fights in exactly one query, not one per fight", async () => {
+      const FIGHT_2 = { ...FIGHT_COMPLETED, id: "fi2", fighterAId: "fc", fighterBId: "fd" };
+      const FIGHTER_C = { ...FIGHTER_A, id: "fc", slug: "fighter-c" };
+      const FIGHTER_D = { ...FIGHTER_B, id: "fd", slug: "fighter-d" };
+      const OUTCOME_ROW_2 = { ...OUTCOME_ROW, fightId: "fi2", actualWinnerId: "fd" };
+
+      mockSelectQueue.push(
+        [LEAGUE],
+        [EVENT],
+        [FIGHT_COMPLETED, FIGHT_2],
+        [FIGHTER_A, FIGHTER_B, FIGHTER_C, FIGHTER_D],
+        [], // no predictions
+        [OUTCOME_ROW, OUTCOME_ROW_2]
+      );
+
+      const result = await getEventPageData("ufc", "ufc-300");
+
+      expect(result!.fights).toHaveLength(2);
+      expect(result!.fights[0].outcome?.actualWinnerId).toBe("fa");
+      expect(result!.fights[1].outcome?.actualWinnerId).toBe("fd");
+      expect(mockSelectQueue).toHaveLength(0);
+    });
+
+    it("skips the outcome query entirely when no fights on the card are completed", async () => {
+      // Sentinel: would be wrongly consumed by an outcome query if the
+      // "any completed fight" gate broke and it fired anyway.
+      const SENTINEL = [{ sentinel: true }];
+      mockSelectQueue.push(
+        [LEAGUE],
+        [EVENT],
+        [FIGHT], // status: "scheduled"
+        [FIGHTER_A, FIGHTER_B],
+        [], // predictions query (always runs)
+        SENTINEL
+      );
+      const result = await getEventPageData("ufc", "ufc-300");
+      expect(result!.fights[0].outcome).toBeNull();
+      expect(mockSelectQueue).toEqual([SENTINEL]);
     });
   });
 
