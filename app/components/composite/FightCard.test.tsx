@@ -211,6 +211,120 @@ describe("FightCard", () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it("renders prediction favoring fighter A with normalized aria-label", () => {
+    render(
+      <FightCard
+        fighterA={FIGHTER_A}
+        fighterB={FIGHTER_B}
+        league="ufc"
+        weightClass="Featherweight"
+        status="scheduled"
+        prediction={{ probability: 0.65, favoredFighterName: "Ilia Topuria", confident: true }}
+      />
+    );
+    expect(
+      screen.getByRole("img", { name: "BrawlIQ favors Ilia Topuria with 65% probability." })
+    ).toBeInTheDocument();
+  });
+
+  it("renders prediction favoring fighter B", () => {
+    render(
+      <FightCard
+        fighterA={FIGHTER_A}
+        fighterB={FIGHTER_B}
+        league="ufc"
+        weightClass="Featherweight"
+        status="scheduled"
+        prediction={{ probability: 0.7, favoredFighterName: "Max Holloway", confident: true }}
+      />
+    );
+    expect(
+      screen.getByRole("img", { name: "BrawlIQ favors Max Holloway with 70% probability." })
+    ).toBeInTheDocument();
+  });
+
+  it("renders PredictionWhy text when oneLine is present and confident", () => {
+    render(
+      <FightCard
+        fighterA={FIGHTER_A}
+        fighterB={FIGHTER_B}
+        league="ufc"
+        weightClass="Featherweight"
+        status="scheduled"
+        prediction={{
+          probability: 0.65,
+          favoredFighterName: "Ilia Topuria",
+          confident: true,
+          oneLine: "Topuria's volume and pace should carry the decision.",
+        }}
+      />
+    );
+    expect(
+      screen.getByText("Topuria's volume and pace should carry the decision.")
+    ).toBeInTheDocument();
+  });
+
+  it("does not render PredictionWhy when confident is false, but bar still shows a fill", () => {
+    render(
+      <FightCard
+        fighterA={FIGHTER_A}
+        fighterB={FIGHTER_B}
+        league="ufc"
+        weightClass="Featherweight"
+        status="scheduled"
+        prediction={{
+          probability: 0.52,
+          favoredFighterName: "Ilia Topuria",
+          confident: false,
+          oneLine: "This one is a coin flip.",
+        }}
+      />
+    );
+    expect(screen.queryByText("This one is a coin flip.")).not.toBeInTheDocument();
+    // Inline variant does not swap to NoConfidentPick — bar still renders with fill.
+    expect(
+      screen.getByRole("img", { name: "BrawlIQ favors Ilia Topuria with 52% probability." })
+    ).toBeInTheDocument();
+  });
+
+  it("has no axe violations with a low-confidence prediction (bar fills, PredictionWhy suppressed)", async () => {
+    const { container } = render(
+      <FightCard
+        fighterA={FIGHTER_A}
+        fighterB={FIGHTER_B}
+        league="ufc"
+        weightClass="Featherweight"
+        status="scheduled"
+        prediction={{
+          probability: 0.52,
+          favoredFighterName: "Ilia Topuria",
+          confident: false,
+          oneLine: "This one is a coin flip.",
+        }}
+      />
+    );
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("has no axe violations with a prediction present", async () => {
+    const { container } = render(
+      <FightCard
+        fighterA={FIGHTER_A}
+        fighterB={FIGHTER_B}
+        league="ufc"
+        weightClass="Featherweight"
+        status="scheduled"
+        prediction={{
+          probability: 0.65,
+          favoredFighterName: "Ilia Topuria",
+          confident: true,
+          oneLine: "Topuria's volume and pace should carry the decision.",
+        }}
+      />
+    );
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it("applies past opacity for cancelled fights regardless of event date", () => {
     const { container } = render(
       <FightCard

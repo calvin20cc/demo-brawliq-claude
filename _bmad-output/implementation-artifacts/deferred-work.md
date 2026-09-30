@@ -1,5 +1,11 @@
 # Deferred Work
 
+## Deferred from: code review of 4-8-integrate-inline-predictions-into-fightcard-on-event-pages (2026-09-24)
+
+- **`deriveGenderFromWeightClass` brittle exact-case/punctuation substring match** (`fight.ts`) — Silently misclassifies gender on any casing or apostrophe-glyph drift (e.g. `"WOMEN'S STRAWWEIGHT"`, curly `’` apostrophe), making the gender-filtered calibration query silently return no match. Decision: fix belongs at the ingest layer (normalize weight-class strings once, for every TS and Python consumer), not a TS-only patch. Deferred — needs its own ingest-normalization story; spans the ingest worker plus both TS and Python consumers, too large for a review-cycle patch.
+- **Mock-chain tests don't verify query predicates, only call count/shape** (`events.test.ts`) — The "batch-fetches predictions for multiple fights in exactly one query" test proves the code calls `.select()` a bounded number of times and the final data shape is right for the fixture, not that `inArray(predictions.fightId, ...)` actually filters by fight ID. Pre-existing limitation of the mock-chain testing strategy used throughout the query-layer test suite (mock ignores `.where()` predicates entirely); not unique to this diff.
+- **`deriveFavoredFighter`'s 0.5 boundary always favors fighter A** (`app/lib/utils/deriveFavoredFighter.ts`) — An exact 50% coin-flip prediction renders confident-sounding copy ("BrawlIQ favors X with 50% probability.") for a pick that is, by definition, not a pick. Inherited unchanged from Story 4.6/4.7's already-shipped `>=0.5` semantics; not introduced by 4.8.
+
 ## Deferred from: code review of 4-7-integrate-predictions-into-fighthero-on-fight-pages (2026-09-21)
 
 - **`calibrationBucket` DB nullability** (`fight.ts`) — If schema allows null, `null.split("-")` crashes before spread in `parseCalibrationBucket`. `PredictionData.calibrationBucket: string` implies non-null, but schema definition should be verified. Low risk if DB has NOT NULL constraint.

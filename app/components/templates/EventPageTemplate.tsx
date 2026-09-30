@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { FightCard, FightCardSkeleton } from "@/app/components/composite/FightCard";
 import { cn } from "@/app/lib/utils/cn";
+import { deriveFavoredFighter } from "@/app/lib/utils/deriveFavoredFighter";
 import type { EventPageData } from "@/app/lib/db/queries/events";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -68,6 +69,18 @@ export function EventPageTemplate({ data, className }: EventPageTemplateProps) {
                     }
                   : undefined;
 
+              const predictionProp = ef.prediction
+                ? {
+                    ...deriveFavoredFighter(
+                      ef.prediction.probFighterA,
+                      ef.fighterA.fullName,
+                      ef.fighterB.fullName
+                    ),
+                    confident: ef.prediction.confident,
+                    oneLine: ef.prediction.oneLine,
+                  }
+                : undefined;
+
               return (
                 <li key={ef.fight.id}>
                   <FightCard
@@ -78,6 +91,7 @@ export function EventPageTemplate({ data, className }: EventPageTemplateProps) {
                     eventDate={event.eventDate}
                     status={ef.fight.status}
                     result={resultProp}
+                    prediction={predictionProp}
                   />
                   <div className="mt-1 flex justify-end">
                     <Link

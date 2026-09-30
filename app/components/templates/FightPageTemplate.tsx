@@ -7,6 +7,7 @@ import { PredictionWhy } from "@/app/components/atomic/PredictionWhy";
 import { StatGrid, StatGridSkeleton } from "@/app/components/atomic/StatGrid";
 import type { StatGridFavored } from "@/app/components/atomic/StatGrid";
 import { cn } from "@/app/lib/utils/cn";
+import { deriveFavoredFighter } from "@/app/lib/utils/deriveFavoredFighter";
 import { parseCalibrationBucket } from "@/app/lib/utils/parseCalibrationBucket";
 import type { CareerStats, FightPageData, FighterRecord } from "@/app/lib/db/queries/fight";
 
@@ -105,20 +106,13 @@ function FightHero({ data }: { data: FightPageData }) {
       {/* Prediction */}
       <PredictionBar
         variant="large"
-        probability={
-          prediction
-            ? prediction.probFighterA >= 0.5
-              ? prediction.probFighterA
-              : 1 - prediction.probFighterA
-            : undefined
-        }
-        favoredFighterName={
-          prediction
-            ? prediction.probFighterA >= 0.5
-              ? fighterA.fighter.fullName
-              : fighterB.fighter.fullName
-            : undefined
-        }
+        {...(prediction
+          ? deriveFavoredFighter(
+              prediction.probFighterA,
+              fighterA.fighter.fullName,
+              fighterB.fighter.fullName
+            )
+          : {})}
         confident={prediction?.confident}
         {...(prediction ? (parseCalibrationBucket(prediction.calibrationBucket) ?? {}) : {})}
       />

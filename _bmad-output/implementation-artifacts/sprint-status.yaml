@@ -35,7 +35,14 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-06-03
-last_updated: 2026-09-21  # story 4-7 code review → done (6 patches, 5 deferred)
+last_updated: 2026-09-24  # story 4-8 code review → done (3 patches applied, 1 decision deferred, 2 pre-existing deferred)
+# 2026-09-24: story 4-8 code review (review → done); 3-layer review (Blind Hunter, Edge Case Hunter, Acceptance Auditor). 3 patches applied: events.ts prediction-tiebreak determinism (orderBy generatedAt+id desc), fight.ts calibration bucket matching (new isInCalibrationBucket helper — was silently returning an arbitrary probability bucket's stats), FightCard.test.tsx missing axe coverage for confident=false state. 1 decision resolved: deriveGenderFromWeightClass's brittle exact-case/apostrophe matching deferred — needs its own ingest-normalization story (spans ingest worker + TS/Python consumers), not a review-cycle patch. 2 pre-existing items deferred (mock-chain test-predicate limitation; 0.5-boundary "favors A" labeling from 4.6/4.7). 602/602 tests pass (594 + 8 new); gate green.
+# 2026-09-24: story 4-8 implemented (ready-for-dev → in-progress → review); batch-fetched predictions in events.ts (one query per event card, not N+1), wired FightCard's inline PredictionBar+PredictionWhy, extracted deriveFavoredFighter shared with FightHero, fixed 4.7's deferred gender-aware modelCalibration lookup in fight.ts. 594/594 tests pass (575 + 19 new); typecheck/lint/format clean. `next build` not verified — sandbox has no network egress to the live Supabase DB (sitemap page-data collection needs it); compile + TypeScript phases of the build both passed before that point.
+# 2026-09-24: story 4-8 created (backlog → ready-for-dev); FightCard inline predictions on event pages — batch-fetch predictions in events.ts (mirrors fighter batch-fetch), reuse fight.ts's PredictionData interface, extract deriveFavoredFighter helper shared with FightHero. Carries forward 4.7's deferred D3 (gender-aware modelCalibration lookup) as AC7 — fix lives in fight.ts, unrelated to FightCard itself.
+# sprint-status reconciliation: 4-4, 4-5 marked done (code-review patches were already committed but status file was never updated)
+# 2026-09-24: story 4-5 code review patches were committed 2026-09-20 (a5c54a5, 5 findings) but status file still said review; reconciled to done. No further follow-up.
+# 2026-09-24: story 4-4 code review patches were committed 2026-09-20 (ac2da64, 6 findings, 4 deferred: json.loads guard, empty calibration 200, double DB round-trip, migration DEFAULT true for old rows) but status file still said review; reconciled to done.
+# 2026-09-21: story 4-7 code review → done (6 patches, 5 deferred)
 # 2026-07-21: story 4-1 code review complete → done: 9 patches applied (AR24 fix, Literal type, Dockerfile hardening, Sentry flush, error response header)
 # 2026-06-03: story 1-1 moved review → done after code review (10 patches applied, 3 deferred)
 # 2026-06-03: story 1-2 created (backlog → ready-for-dev)
@@ -124,11 +131,11 @@ development_status:
   4-3-b-train-prediction-model-and-enforce-launch-gate: done
   4-3-c-implement-per-bucket-calibration-tracking-and-adjustment: done
   4-3-d-implement-inference-module-and-service-startup-loading: done
-  4-4-implement-v1-predict-and-v1-calibration-endpoints: review
-  4-5-implement-webhook-listener-for-new-fight-events: review
+  4-4-implement-v1-predict-and-v1-calibration-endpoints: done
+  4-5-implement-webhook-listener-for-new-fight-events: done
   4-6-build-predictionbar-predictionwhy-calibrationline-noconfidentpick-probabilitybadge: done
   4-7-integrate-predictions-into-fighthero-on-fight-pages: done
-  4-8-integrate-inline-predictions-into-fightcard-on-event-pages: backlog
+  4-8-integrate-inline-predictions-into-fightcard-on-event-pages: done
   4-9-implement-post-fight-result-revealed-view: backlog
   4-10-graceful-degradation-when-ml-service-is-unavailable: backlog
   epic-4-retrospective: optional

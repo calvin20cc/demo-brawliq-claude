@@ -73,11 +73,24 @@ const FIGHT = {
 
 const DATA: EventPageData = {
   event: EVENT,
-  fights: [{ fight: FIGHT, fighterA: FIGHTER_A, fighterB: FIGHTER_B }],
+  fights: [{ fight: FIGHT, fighterA: FIGHTER_A, fighterB: FIGHTER_B, prediction: null }],
   league: LEAGUE,
 };
 
 const EMPTY_DATA: EventPageData = { ...DATA, fights: [] };
+
+const PREDICTION = {
+  probFighterA: 0.65,
+  confident: true,
+  oneLine: "Pereira's striking volume tips the scales.",
+  modelVersion: "1.0.0",
+  calibrationBucket: "0.60-0.70",
+};
+
+const DATA_WITH_PREDICTION: EventPageData = {
+  ...DATA,
+  fights: [{ fight: FIGHT, fighterA: FIGHTER_A, fighterB: FIGHTER_B, prediction: PREDICTION }],
+};
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
@@ -119,6 +132,21 @@ describe("EventPageTemplate", () => {
   it("renders weight class in each fight card", () => {
     render(<EventPageTemplate data={DATA} />);
     expect(screen.getByText(/light heavyweight/i)).toBeInTheDocument();
+  });
+
+  it("renders placeholder prediction treatment when no prediction exists (regression)", () => {
+    render(<EventPageTemplate data={DATA} />);
+    expect(
+      screen.getByRole("img", { name: "Prediction coming with the ML rollout." })
+    ).toBeInTheDocument();
+  });
+
+  it("renders normalized prediction data flowing from events.ts through FightCard", () => {
+    render(<EventPageTemplate data={DATA_WITH_PREDICTION} />);
+    expect(
+      screen.getByRole("img", { name: "BrawlIQ favors Alex Pereira with 65% probability." })
+    ).toBeInTheDocument();
+    expect(screen.getByText("Pereira's striking volume tips the scales.")).toBeInTheDocument();
   });
 
   it("has no axe accessibility violations with fights", async () => {

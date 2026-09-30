@@ -37,7 +37,13 @@ vi.mock("@/app/lib/db/client", () => ({
 }));
 
 import { cacheLife, cacheTag } from "next/cache";
-import { getFightPageData, getSitemapFights, getSitemapWeightClasses } from "./fight";
+import {
+  deriveGenderFromWeightClass,
+  getFightPageData,
+  getSitemapFights,
+  getSitemapWeightClasses,
+  isInCalibrationBucket,
+} from "./fight";
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -270,6 +276,30 @@ describe("getFightPageData", () => {
     expect(result!.calibration).toBeNull();
   });
 
+  it("picks the calibration row whose bucket contains the predicted probability, not just the first weight-class/gender match", async () => {
+    // Three buckets share modelVersion + weightClass + gender — realistic,
+    // since a weight class has one calibration row per probability bin.
+    // PREDICTION_ROW.probFighterA is 0.65; only the 0.6-0.7 bucket should match.
+    const WRONG_BUCKET_LOW = { ...CALIBRATION_ROW, binMin: 0.3, binMax: 0.4, realizedRate: 0.31 };
+    const CORRECT_BUCKET = { ...CALIBRATION_ROW, binMin: 0.6, binMax: 0.7, realizedRate: 0.67 };
+    const WRONG_BUCKET_HIGH = { ...CALIBRATION_ROW, binMin: 0.8, binMax: 0.9, realizedRate: 0.85 };
+
+    mockSelectQueue.push(
+      [LEAGUE],
+      [EVENT],
+      [FIGHTER_A, FIGHTER_B],
+      [FIGHT],
+      [STATS_A, STATS_B],
+      COMPLETED_FIGHTS,
+      [PREDICTION_ROW],
+      [WRONG_BUCKET_LOW, CORRECT_BUCKET, WRONG_BUCKET_HIGH]
+    );
+
+    const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+
+    expect(result!.calibration).toEqual({ realizedRate: 0.67, sampleSize: 88 });
+  });
+
   it("returns calibration null when prediction exists but no calibration row matches", async () => {
     mockSelectQueue.push(
       [LEAGUE],
@@ -320,6 +350,51 @@ describe("getFightPageData", () => {
     await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
 
     expect(cacheLife).toHaveBeenCalledWith("days");
+  });
+});
+
+// ── deriveGenderFromWeightClass ───────────────────────────────────────────────
+
+describe("deriveGenderFromWeightClass", () => {
+  it("returns 'women' when weightClass contains \"Women's\"", () => {
+    expect(deriveGenderFromWeightClass("Women's Strawweight")).toBe("women");
+  });
+
+  it("returns 'men' for a men's weight class", () => {
+    expect(deriveGenderFromWeightClass("Lightweight")).toBe("men");
+  });
+
+  it("returns 'men' when weightClass is null", () => {
+    expect(deriveGenderFromWeightClass(null)).toBe("men");
+  });
+
+  it("returns 'men' when weightClass is undefined", () => {
+    expect(deriveGenderFromWeightClass(undefined)).toBe("men");
+  });
+});
+
+// ── isInCalibrationBucket ─────────────────────────────────────────────────────
+
+describe("isInCalibrationBucket", () => {
+  it("matches when probability falls strictly inside [binMin, binMax)", () => {
+    expect(isInCalibrationBucket(0.65, 0.6, 0.7)).toBe(true);
+  });
+
+  it("matches at the lower boundary (inclusive)", () => {
+    expect(isInCalibrationBucket(0.6, 0.6, 0.7)).toBe(true);
+  });
+
+  it("does not match at the upper boundary of a non-terminal bucket (exclusive)", () => {
+    expect(isInCalibrationBucket(0.7, 0.6, 0.7)).toBe(false);
+  });
+
+  it("matches at the upper boundary when binMax is 1 (top bucket, inclusive)", () => {
+    expect(isInCalibrationBucket(1.0, 0.9, 1.0)).toBe(true);
+  });
+
+  it("does not match probabilities outside the bucket", () => {
+    expect(isInCalibrationBucket(0.5, 0.6, 0.7)).toBe(false);
+    expect(isInCalibrationBucket(0.75, 0.6, 0.7)).toBe(false);
   });
 });
 

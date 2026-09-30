@@ -2,12 +2,20 @@ import Link from "next/link";
 
 import { FighterAvatar, FighterAvatarSkeleton } from "@/app/components/atomic/FighterAvatar";
 import { PredictionBar, PredictionBarSkeleton } from "@/app/components/atomic/PredictionBar";
+import { PredictionWhy } from "@/app/components/atomic/PredictionWhy";
 import { cn } from "@/app/lib/utils/cn";
 
 export interface FightCardFighter {
   name: string;
   slug: string;
   avatarSrc?: string;
+}
+
+export interface FightCardPrediction {
+  probability?: number;
+  favoredFighterName?: string;
+  confident?: boolean;
+  oneLine?: string | null;
 }
 
 export interface FightCardProps {
@@ -22,6 +30,7 @@ export interface FightCardProps {
     method?: string | null;
     endRound?: number | null;
   };
+  prediction?: FightCardPrediction | null;
   className?: string;
 }
 
@@ -57,6 +66,7 @@ export function FightCard({
   eventDate,
   status,
   result,
+  prediction,
   className,
 }: FightCardProps) {
   const state = deriveFightState(status, eventDate);
@@ -101,8 +111,16 @@ export function FightCard({
         </div>
       </div>
 
-      {/* Prediction placeholder — Epic 4 fills this in */}
-      <PredictionBar variant="inline" />
+      {/* Prediction */}
+      <PredictionBar
+        variant="inline"
+        probability={prediction?.probability}
+        favoredFighterName={prediction?.favoredFighterName}
+        confident={prediction?.confident}
+      />
+      <PredictionWhy
+        text={prediction && prediction.confident !== false ? prediction.oneLine : undefined}
+      />
 
       {/* Matchup caption: weight class + result */}
       <div className="flex items-center justify-between gap-2">

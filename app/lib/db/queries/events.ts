@@ -1,11 +1,12 @@
 import "server-only";
 
 import { cacheLife, cacheTag } from "next/cache";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { db } from "@/app/lib/db/client";
-import { events, fighters, fights, leagues } from "@/app/lib/db/schema";
+import { events, fighters, fights, leagues, predictions } from "@/app/lib/db/schema";
 import type { Event, Fight, Fighter, League } from "@/app/lib/db/types";
+import type { PredictionData } from "@/app/lib/db/queries/fight";
 
 // ── Exported types ────────────────────────────────────────────────────────────
 
@@ -13,6 +14,7 @@ export interface EventFight {
   fight: Fight;
   fighterA: Fighter;
   fighterB: Fighter;
+  prediction: PredictionData | null;
 }
 
 export interface EventPageData {
@@ -52,7 +54,7 @@ export async function getEventPageData(
   slug: string
 ): Promise<EventPageData | null> {
   "use cache";
-  cacheTag("events", `event:${slug}`);
+  cacheTag("events", "predictions", `event:${slug}`);
   cacheLife("days");
 
   // 1. Resolve league
@@ -86,12 +88,46 @@ export async function getEventPageData(
 
   const fighterMap = new Map(fighterRows.map((f) => [f.id, f]));
 
+  // 5. Batch-fetch predictions for all fights (avoids N+1 — one query for the
+  //    whole card). A fight can have rows for more than one model_version
+  //    (UNIQUE is (fight_id, model_version)), so reduce to the latest per fight.
+  //    Ordered by the DB (generatedAt desc, id desc as a deterministic tiebreak
+  //    for rows stamped with an identical generatedAt, e.g. a batch backfill) —
+  //    taking the first row seen per fightId is then always the correct pick.
+  const predictionRows = await db
+    .select()
+    .from(predictions)
+    .where(
+      inArray(
+        predictions.fightId,
+        fightRows.map((f) => f.id)
+      )
+    )
+    .orderBy(desc(predictions.generatedAt), desc(predictions.id));
+
+  const predictionMap = new Map<string, (typeof predictionRows)[number]>();
+  for (const row of predictionRows) {
+    if (!predictionMap.has(row.fightId)) {
+      predictionMap.set(row.fightId, row);
+    }
+  }
+
   // Fights with missing fighter rows are silently skipped (data integrity guard)
   const enrichedFights: EventFight[] = fightRows.flatMap((fight) => {
     const fighterA = fighterMap.get(fight.fighterAId);
     const fighterB = fighterMap.get(fight.fighterBId);
     if (!fighterA || !fighterB) return [];
-    return [{ fight, fighterA, fighterB }];
+    const predictionRow = predictionMap.get(fight.id);
+    const prediction: PredictionData | null = predictionRow
+      ? {
+          probFighterA: predictionRow.probFighterA,
+          confident: predictionRow.confident,
+          oneLine: predictionRow.oneLine,
+          modelVersion: predictionRow.modelVersion,
+          calibrationBucket: predictionRow.calibrationBucket,
+        }
+      : null;
+    return [{ fight, fighterA, fighterB, prediction }];
   });
 
   return { event: eventRow, fights: enrichedFights, league: leagueRow };

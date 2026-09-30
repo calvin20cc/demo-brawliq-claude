@@ -120,6 +120,26 @@ export async function getSitemapWeightClasses(): Promise<SitemapWeightClassEntry
 
 // ── Query ─────────────────────────────────────────────────────────────────────
 
+// Mirrors ml_service's gender derivation exactly (e.g.
+// packages/ml-service/ml_service/training/calibrate.py:166) — weight class is the
+// only signal available; there is no gender column on fighters/fights.
+export function deriveGenderFromWeightClass(
+  weightClass: string | null | undefined
+): "men" | "women" {
+  return weightClass?.includes("Women's") ? "women" : "men";
+}
+
+// Mirrors ml_service's bucket-boundary rule exactly (calibrate.py:187-191):
+// [binMin, binMax), except the top bucket (binMax === 1), which is inclusive.
+export function isInCalibrationBucket(
+  probability: number,
+  binMin: number,
+  binMax: number
+): boolean {
+  if (binMax === 1) return probability >= binMin && probability <= binMax;
+  return probability >= binMin && probability < binMax;
+}
+
 const zeroStats: CareerStats = {
   sigStrikesLanded: 0,
   sigStrikesAttempted: 0,
@@ -244,20 +264,31 @@ export async function getFightPageData(
     .orderBy(desc(predictions.generatedAt))
     .limit(1);
 
-  // 8. Calibration row for the matching weight class (optional)
-  //    Gender column not used in 4.7 — take first match for weight class (Story 4.8 refines).
+  // 8. Calibration row for the matching weight class + gender + probability
+  //    bucket (optional). Gender-filtered as of Story 4.8 — without it, a
+  //    weight class with both a men's and women's bucket at the same model
+  //    version resolves non-deterministically. Bucket-filtered as of this
+  //    review round — a weight class has one row per probability bin (10 by
+  //    default), so without matching bin_min/bin_max against the actual
+  //    predicted probability, an unfiltered LIMIT 1 could return any bucket's
+  //    stats. Fetches the (small, ~10-row) candidate set for this
+  //    model/weight-class/gender and picks the containing bucket in JS —
+  //    same batch-then-reduce shape used elsewhere in this file/events.ts.
   let calibrationRow: typeof modelCalibration.$inferSelect | undefined;
   if (predictionRow && fightRow.weightClass) {
-    [calibrationRow] = await db
+    const calibrationCandidates = await db
       .select()
       .from(modelCalibration)
       .where(
         and(
           eq(modelCalibration.modelVersion, predictionRow.modelVersion),
-          eq(modelCalibration.weightClass, fightRow.weightClass)
+          eq(modelCalibration.weightClass, fightRow.weightClass),
+          eq(modelCalibration.gender, deriveGenderFromWeightClass(fightRow.weightClass))
         )
-      )
-      .limit(1);
+      );
+    calibrationRow = calibrationCandidates.find((row) =>
+      isInCalibrationBucket(predictionRow.probFighterA, row.binMin, row.binMax)
+    );
   }
 
   return {

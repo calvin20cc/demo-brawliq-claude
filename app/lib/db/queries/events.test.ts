@@ -105,6 +105,36 @@ const FIGHT = {
   updatedAt: new Date(),
 };
 
+const PREDICTION_ROW = {
+  id: "pred1",
+  fightId: "fi1",
+  probFighterA: 0.65,
+  confident: true,
+  oneLine: "Pereira's striking volume tips the scales.",
+  modelVersion: "1.0.0",
+  calibrationBucket: "0.60-0.70",
+  confidenceBand: "medium",
+  generatedAt: new Date("2026-09-01T00:00:00Z"),
+};
+
+const PREDICTION_ROW_OLDER = {
+  ...PREDICTION_ROW,
+  id: "pred0",
+  modelVersion: "0.9.0",
+  probFighterA: 0.55,
+  generatedAt: new Date("2026-08-01T00:00:00Z"),
+};
+
+// Same generatedAt as PREDICTION_ROW (simulates a batch backfill stamping one
+// wall-clock time) but a lexicographically smaller id — the DB's
+// `orderBy(desc(generatedAt), desc(id))` would return PREDICTION_ROW first.
+const PREDICTION_ROW_TIE_OLDER_ID = {
+  ...PREDICTION_ROW,
+  id: "pred-a",
+  modelVersion: "0.9.0",
+  probFighterA: 0.55,
+};
+
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 beforeEach(() => {
@@ -142,7 +172,7 @@ describe("getEventPageData", () => {
 
   describe("event with fights", () => {
     it("returns enriched fights with both fighter rows", async () => {
-      mockSelectQueue.push([LEAGUE], [EVENT], [FIGHT], [FIGHTER_A, FIGHTER_B]);
+      mockSelectQueue.push([LEAGUE], [EVENT], [FIGHT], [FIGHTER_A, FIGHTER_B], []);
       const result = await getEventPageData("ufc", "ufc-300");
       expect(result!.fights).toHaveLength(1);
       expect(result!.fights[0].fighterA.slug).toBe("alex-pereira");
@@ -151,17 +181,100 @@ describe("getEventPageData", () => {
     });
 
     it("silently drops a fight when a fighter row is missing", async () => {
-      mockSelectQueue.push([LEAGUE], [EVENT], [FIGHT], [FIGHTER_A]); // no fighterB
+      mockSelectQueue.push([LEAGUE], [EVENT], [FIGHT], [FIGHTER_A], []); // no fighterB
       const result = await getEventPageData("ufc", "ufc-300");
       expect(result!.fights).toHaveLength(0);
     });
   });
 
+  describe("event with predictions", () => {
+    it("maps a fight's prediction row to PredictionData", async () => {
+      mockSelectQueue.push([LEAGUE], [EVENT], [FIGHT], [FIGHTER_A, FIGHTER_B], [PREDICTION_ROW]);
+      const result = await getEventPageData("ufc", "ufc-300");
+      expect(result!.fights[0].prediction).toEqual({
+        probFighterA: 0.65,
+        confident: true,
+        oneLine: "Pereira's striking volume tips the scales.",
+        modelVersion: "1.0.0",
+        calibrationBucket: "0.60-0.70",
+      });
+    });
+
+    it("picks the row with the latest generatedAt when a fight has multiple prediction rows", async () => {
+      // Real query orders by generatedAt desc — fixture reflects that ordering
+      // (the mock chain doesn't sort, so the fixture supplies rows pre-sorted,
+      // same as the "already-ordered" tiebreak test below).
+      mockSelectQueue.push(
+        [LEAGUE],
+        [EVENT],
+        [FIGHT],
+        [FIGHTER_A, FIGHTER_B],
+        [PREDICTION_ROW, PREDICTION_ROW_OLDER]
+      );
+      const result = await getEventPageData("ufc", "ufc-300");
+      expect(result!.fights[0].prediction?.modelVersion).toBe("1.0.0");
+      expect(result!.fights[0].prediction?.probFighterA).toBe(0.65);
+    });
+
+    it("takes the first row per fight from an already-ordered result (DB-side tiebreak on identical generatedAt)", async () => {
+      // The real query orders by (generatedAt desc, id desc); the mock can't
+      // apply that ordering, so this fixture supplies rows already in that
+      // order to prove the JS reduction picks "first seen", not "compares
+      // greater-than", which is what makes the DB-side tiebreak effective.
+      mockSelectQueue.push(
+        [LEAGUE],
+        [EVENT],
+        [FIGHT],
+        [FIGHTER_A, FIGHTER_B],
+        [PREDICTION_ROW, PREDICTION_ROW_TIE_OLDER_ID]
+      );
+      const result = await getEventPageData("ufc", "ufc-300");
+      expect(result!.fights[0].prediction?.modelVersion).toBe("1.0.0");
+    });
+
+    it("returns prediction null when no prediction row matches the fight", async () => {
+      mockSelectQueue.push([LEAGUE], [EVENT], [FIGHT], [FIGHTER_A, FIGHTER_B], []);
+      const result = await getEventPageData("ufc", "ufc-300");
+      expect(result!.fights[0].prediction).toBeNull();
+    });
+
+    it("batch-fetches predictions for multiple fights in exactly one query, not one per fight", async () => {
+      const FIGHT_2 = { ...FIGHT, id: "fi2", fighterAId: "fc", fighterBId: "fd" };
+      const FIGHTER_C = { ...FIGHTER_A, id: "fc", slug: "fighter-c" };
+      const FIGHTER_D = { ...FIGHTER_B, id: "fd", slug: "fighter-d" };
+      const PREDICTION_ROW_2 = { ...PREDICTION_ROW, id: "pred2", fightId: "fi2" };
+
+      // Only 5 total pushes: league, event, fights, fighters, predictions — a
+      // 6th (per-fight) query would exhaust the queue and return `[]`, which
+      // this test would catch via the second fight's missing prediction.
+      mockSelectQueue.push(
+        [LEAGUE],
+        [EVENT],
+        [FIGHT, FIGHT_2],
+        [FIGHTER_A, FIGHTER_B, FIGHTER_C, FIGHTER_D],
+        [PREDICTION_ROW, PREDICTION_ROW_2]
+      );
+
+      const result = await getEventPageData("ufc", "ufc-300");
+
+      expect(result!.fights).toHaveLength(2);
+      expect(result!.fights[0].prediction?.modelVersion).toBe("1.0.0");
+      expect(result!.fights[1].prediction?.modelVersion).toBe("1.0.0");
+      expect(mockSelectQueue).toHaveLength(0);
+    });
+
+    it("calls cacheTag with 'predictions' alongside 'events' and the event tag", async () => {
+      mockSelectQueue.push([LEAGUE], [EVENT], [FIGHT], [FIGHTER_A, FIGHTER_B], [PREDICTION_ROW]);
+      await getEventPageData("ufc", "ufc-300");
+      expect(cacheTag).toHaveBeenCalledWith("events", "predictions", "event:ufc-300");
+    });
+  });
+
   describe("cache directives", () => {
-    it("calls cacheTag with 'events' and the event-specific tag", async () => {
+    it("calls cacheTag with 'events', 'predictions', and the event-specific tag", async () => {
       mockSelectQueue.push([LEAGUE], [EVENT], []);
       await getEventPageData("ufc", "ufc-300");
-      expect(cacheTag).toHaveBeenCalledWith("events", "event:ufc-300");
+      expect(cacheTag).toHaveBeenCalledWith("events", "predictions", "event:ufc-300");
     });
 
     it("calls cacheLife with 'days'", async () => {
