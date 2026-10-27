@@ -12,6 +12,10 @@ vi.mock("next/cache", () => ({
   cacheLife: vi.fn(),
 }));
 
+vi.mock("@sentry/nextjs", () => ({
+  captureMessage: vi.fn(),
+}));
+
 function makeChain(data: unknown[]) {
   const p = Promise.resolve(data);
   const chain: Record<string, unknown> = {
@@ -37,6 +41,7 @@ vi.mock("@/app/lib/db/client", () => ({
 }));
 
 import { cacheLife, cacheTag } from "next/cache";
+import { captureMessage } from "@sentry/nextjs";
 import {
   deriveGenderFromWeightClass,
   getFightPageData,
@@ -148,6 +153,7 @@ const PREDICTION_OUTCOME_ROW = {
   completedAt: new Date("2026-09-05T00:00:00Z"),
 };
 const SCHEDULED_FIGHT = { ...FIGHT, status: "scheduled" as const, winnerId: null, method: null };
+const CANCELLED_FIGHT = { ...FIGHT, status: "cancelled" as const, winnerId: null, method: null };
 const COMPLETED_FIGHTS = [
   { fighterAId: "fa", fighterBId: "fb", winnerId: "fa", method: "KO" },
   { fighterAId: "fc", fighterBId: "fa", winnerId: "fa", method: "Decision" },
@@ -381,6 +387,102 @@ describe("getFightPageData", () => {
 
     expect(result!.prediction).not.toBeNull();
     expect(result!.calibration).toBeNull();
+  });
+
+  it("captures a non-fatal Sentry warning when a non-completed fight has no prediction row", async () => {
+    mockSelectQueue.push(
+      [LEAGUE],
+      [EVENT],
+      [FIGHTER_A, FIGHTER_B],
+      [SCHEDULED_FIGHT],
+      [STATS_A, STATS_B],
+      [],
+      [] // predictionRow query — empty, no prediction
+    );
+
+    await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+
+    expect(captureMessage).toHaveBeenCalledTimes(1);
+    const [message, context] = vi.mocked(captureMessage).mock.calls[0]!;
+    expect(message).toBe("ml_prediction_unavailable");
+    expect(context).toMatchObject({
+      level: "warning",
+      tags: { fightId: "fi1" },
+      extra: { fightStatus: "scheduled" },
+    });
+    expect((context as { extra: { requestId: string } }).extra.requestId).toEqual(
+      expect.any(String)
+    );
+  });
+
+  it("does not capture Sentry when a cancelled fight has no prediction row (will never get one)", async () => {
+    mockSelectQueue.push(
+      [LEAGUE],
+      [EVENT],
+      [FIGHTER_A, FIGHTER_B],
+      [CANCELLED_FIGHT],
+      [STATS_A, STATS_B],
+      [],
+      [] // predictionRow query — empty, no prediction
+    );
+
+    await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+
+    expect(captureMessage).not.toHaveBeenCalled();
+  });
+
+  it("does not capture Sentry when a completed fight has no prediction row (permanent historical state, not a degradation signal)", async () => {
+    mockSelectQueue.push(
+      [LEAGUE],
+      [EVENT],
+      [FIGHTER_A, FIGHTER_B],
+      [FIGHT], // status: "completed"
+      [STATS_A, STATS_B],
+      COMPLETED_FIGHTS,
+      [], // predictionRow query — empty, no prediction
+      [] // outcome query (runs — fight is completed)
+    );
+
+    await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+
+    expect(captureMessage).not.toHaveBeenCalled();
+  });
+
+  it("does not capture Sentry when a non-completed fight has a prediction row", async () => {
+    mockSelectQueue.push(
+      [LEAGUE],
+      [EVENT],
+      [FIGHTER_A, FIGHTER_B],
+      [SCHEDULED_FIGHT],
+      [STATS_A, STATS_B],
+      [],
+      [PREDICTION_ROW],
+      [CALIBRATION_ROW]
+    );
+
+    await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+
+    expect(captureMessage).not.toHaveBeenCalled();
+  });
+
+  it("swallows a failure from the Sentry call itself without throwing", async () => {
+    vi.mocked(captureMessage).mockImplementationOnce(() => {
+      throw new Error("sentry misconfigured");
+    });
+    mockSelectQueue.push(
+      [LEAGUE],
+      [EVENT],
+      [FIGHTER_A, FIGHTER_B],
+      [SCHEDULED_FIGHT],
+      [STATS_A, STATS_B],
+      [],
+      []
+    );
+
+    const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+
+    expect(result).not.toBeNull();
+    expect(result!.prediction).toBeNull();
   });
 
   it("calls cacheTag with events and fight fine tag", async () => {

@@ -87,6 +87,7 @@ const FIGHT_NC = {
   method: "No Contest",
   endRound: 1,
 };
+const FIGHT_CANCELLED = { ...FIGHT_SCHEDULED, status: "cancelled" as const };
 const ZERO_STATS = {
   sigStrikesLanded: 0,
   sigStrikesAttempted: 0,
@@ -174,11 +175,60 @@ describe("FightPageTemplate", () => {
     expect(screen.getByText(/Light Heavyweight/i)).toBeInTheDocument();
   });
 
-  it("renders prediction bar placeholder", () => {
+  it("renders NoConfidentPick 'temporarily unavailable' when a scheduled fight has no prediction", () => {
     render(<FightPageTemplate data={DATA_SCHEDULED} />);
+    expect(screen.getByText("Prediction temporarily unavailable.")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Prediction withheld when confidence < 55%.")
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("img", { name: "Prediction coming with the ML rollout." })
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders the generic placeholder (not NoConfidentPick) for a cancelled fight with no prediction", () => {
+    render(<FightPageTemplate data={{ ...DATA_SCHEDULED, fight: FIGHT_CANCELLED }} />);
+    expect(screen.queryByText("Prediction temporarily unavailable.")).not.toBeInTheDocument();
     expect(
       screen.getByRole("img", { name: "Prediction coming with the ML rollout." })
     ).toBeInTheDocument();
+  });
+
+  it("does not render the 'last updated' kicker when there is no prediction", () => {
+    render(<FightPageTemplate data={DATA_SCHEDULED} />);
+    expect(screen.queryByText(/Prediction last updated/)).not.toBeInTheDocument();
+  });
+
+  it("renders a 'last updated' kicker for a scheduled fight with a prediction", () => {
+    render(<FightPageTemplate data={DATA_WITH_PREDICTION} />);
+    expect(screen.getByText(/Prediction last updated/)).toBeInTheDocument();
+  });
+
+  it("renders the 'last updated' kicker with a <time dateTime> element carrying the ISO timestamp", () => {
+    const { container } = render(<FightPageTemplate data={DATA_WITH_PREDICTION} />);
+    const timeEl = container.querySelector("time");
+    expect(timeEl).not.toBeNull();
+    expect(timeEl).toHaveAttribute("dateTime", PREDICTION.generatedAt.toISOString());
+  });
+
+  it("renders the 'last updated' kicker when confident is false", () => {
+    render(<FightPageTemplate data={DATA_NO_CONFIDENT_PICK} />);
+    expect(screen.getByText(/Prediction last updated/)).toBeInTheDocument();
+  });
+
+  it("does not render the 'last updated' kicker for a completed fight, even with a prediction", () => {
+    render(<FightPageTemplate data={{ ...DATA_WITH_PREDICTION, fight: FIGHT_COMPLETED }} />);
+    expect(screen.queryByText(/Prediction last updated/)).not.toBeInTheDocument();
+  });
+
+  it("passes axe a11y for the 'temporarily unavailable' state", async () => {
+    const { container } = render(<FightPageTemplate data={DATA_SCHEDULED} />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("passes axe a11y for the 'last updated' kicker state", async () => {
+    const { container } = render(<FightPageTemplate data={DATA_WITH_PREDICTION} />);
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it("renders fight result when status is completed", () => {

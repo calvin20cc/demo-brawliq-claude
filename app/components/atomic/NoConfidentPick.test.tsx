@@ -25,9 +25,22 @@ describe("NoConfidentPick", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("sub-line is always shown even with custom message", () => {
+  it("does not show the confidence-threshold sub-line when a custom message is provided with no subMessage", () => {
     render(<NoConfidentPick message="Prediction temporarily unavailable." />);
-    expect(screen.getByText("Prediction withheld when confidence < 55%.")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Prediction withheld when confidence < 55%.")
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders an explicit subMessage alongside a custom message", () => {
+    render(
+      <NoConfidentPick
+        message="Prediction temporarily unavailable."
+        subMessage="Recovers automatically once predictions resume."
+      />
+    );
+    expect(screen.getByText("Prediction temporarily unavailable.")).toBeInTheDocument();
+    expect(screen.getByText("Recovers automatically once predictions resume.")).toBeInTheDocument();
   });
 
   it("has no axe violations", async () => {

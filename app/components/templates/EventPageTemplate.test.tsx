@@ -174,6 +174,11 @@ describe("EventPageTemplate", () => {
     expect(screen.queryByText(/BrawlIQ went/)).not.toBeInTheDocument();
   });
 
+  it("does not render the 'See full accuracy' link when there are zero graded fights", () => {
+    render(<EventPageTemplate data={DATA_WITH_PREDICTION} />);
+    expect(screen.queryByRole("link", { name: "See full accuracy →" })).not.toBeInTheDocument();
+  });
+
   it("renders the correct fraction for a mix of graded and ungraded fights", () => {
     const data: EventPageData = {
       ...DATA,
@@ -209,6 +214,10 @@ describe("EventPageTemplate", () => {
     };
     render(<EventPageTemplate data={data} />);
     expect(screen.getByText("BrawlIQ went 1/2 on this card")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See full accuracy →" })).toHaveAttribute(
+      "href",
+      "/ufc/calibration"
+    );
     // The confident:false fight still shows the bar (inline/result variants
     // always do), but must NOT carry a won/lost marker sentence even though a
     // real, decisive outcome exists for it.

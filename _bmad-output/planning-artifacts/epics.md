@@ -1182,6 +1182,32 @@ So that **fighter info, comparisons, and event pages continue to work** (NFR-R3)
 **And** Sentry captures the ML-service-unavailable event with the request_id but does not error the page
 **And** stale-while-revalidate cache pattern means recovery is automatic once the service returns
 
+### Story 4.11: Build Aggregate Calibration View by Weight Class
+
+As a **fan returning over weeks**,
+I want **a page showing how accurate BrawlIQ's predictions have actually been, broken down by weight class**,
+So that **I can build real calibration intuition in the model rather than trusting it blindly** (Journey 4 mechanics; carved out of Story 4.9's original scope pending its own AC — see Scope Note below).
+
+**Note on origin:** Story 4.9's original AC bundled this work with "the calibration view aggregates these across cards and surfaces the running accuracy by weight class." It was carved out during 4.9 because no page, route, component, or UX spec existed for it anywhere in the repo. This AC defines that carved-out scope directly (no separate UX design pass was run — see the story file's Dev Notes for the reasoning behind each design choice made here).
+
+**Acceptance Criteria:**
+
+**Given** graded predictions exist across completed fights (Story 4.9's grading semantics: a prediction counts only when `confident !== false`, the outcome is decisive — non-null `actualWinnerId` — and `predictions.generatedAt` predates `prediction_outcomes.completedAt`)
+**When** I navigate to `/[league]/calibration`
+**Then** the page renders an overall site-wide tally in the page header: "BrawlIQ has gone {correct}/{graded} overall" — this is the **live, production-tracked** count (not the training-time `model_calibration` backtest numbers written by the offline calibration script)
+**And** a `CalibrationLine` (UX-DR12) row renders for each (weight class × gender) bucket that has at least one graded prediction, using that bucket's live correct/graded counts as `realizedRate`/`sampleSize` — reusing the existing component verbatim, not a new visual treatment
+**And** a bucket with zero graded predictions renders no row at all (the component's existing "Absent" state, `sampleSize <= 0` → `null` — no new logic needed)
+**And** a bucket with fewer than 20 graded predictions shows the component's existing "Low-data" treatment unchanged (opacity + "(low data)" suffix)
+**And** gender is derived via the existing `deriveGenderFromWeightClass` helper (Story 4.8) so "Strawweight" and "Women's Strawweight" are always distinct rows, never collapsed
+**And** the page is scoped per league via the `[league]` route param, consistent with every other canonical route
+**And** if zero graded predictions exist anywhere for the league (e.g. a brand-new league with no completed, graded fights yet), the page renders a calm empty-state message — never a blank page or a thrown error
+
+**And** the event page's existing "BrawlIQ went X/Y on this card" roll-up (Story 4.9, `EventPageTemplate.tsx`) gains a small tertiary "See full accuracy →" link to `/[league]/calibration`, giving fans a discoverable path from the per-card tally to the aggregate view — the only change permitted to already-shipped Story 4.9 files
+
+**And** the query layer follows this codebase's established pattern: a new `"use cache"` function (e.g. `getCalibrationPageData(leagueSlug)` in a new `app/lib/db/queries/calibration.ts`), tagged `cacheTag("predictions", "events")`, batch-fetched (not N+1 per weight class), reusing the shared grading/gender helpers already established in Stories 4.8/4.9 rather than re-deriving that logic
+
+**And** all new UI passes axe-core with no violations, matching every other Epic 4 story's accessibility gate
+
 ## Epic 5: User Accounts, Follows & Account Self-Service
 
 Visitors create accounts via Google OAuth, follow fighters and fights, return to a personalized home view, and have the privacy surfaces required pre-launch.

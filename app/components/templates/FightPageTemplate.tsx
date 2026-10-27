@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { FighterAvatar, FighterAvatarSkeleton } from "@/app/components/atomic/FighterAvatar";
 import { CalibrationLine } from "@/app/components/atomic/CalibrationLine";
+import { NoConfidentPick } from "@/app/components/atomic/NoConfidentPick";
 import { PredictionBar, PredictionBarSkeleton } from "@/app/components/atomic/PredictionBar";
 import { PredictionWhy } from "@/app/components/atomic/PredictionWhy";
 import { StatGrid, StatGridSkeleton } from "@/app/components/atomic/StatGrid";
@@ -12,6 +13,7 @@ import {
   deriveFavoredWon,
   isPredictionGraded,
 } from "@/app/lib/utils/deriveFavoredFighter";
+import { formatTimeAgo } from "@/app/lib/utils/formatTimeAgo";
 import { parseCalibrationBucket } from "@/app/lib/utils/parseCalibrationBucket";
 import type { CareerStats, FightPageData, FighterRecord } from "@/app/lib/db/queries/fight";
 
@@ -118,28 +120,42 @@ function FightHero({ data }: { data: FightPageData }) {
       </p>
 
       {/* Prediction */}
-      <PredictionBar
-        variant={fight.status === "completed" ? "result" : "large"}
-        {...(prediction
-          ? deriveFavoredFighter(
-              prediction.probFighterA,
-              fighterA.fighter.fullName,
-              fighterB.fighter.fullName
-            )
-          : {})}
-        confident={prediction?.confident}
-        favoredWon={favoredWon}
-        {...(prediction ? (parseCalibrationBucket(prediction.calibrationBucket) ?? {}) : {})}
-      />
-      {prediction !== null && prediction.confident !== false && (
-        <PredictionWhy text={prediction.oneLine} />
-      )}
-      {prediction !== null && prediction.confident !== false && (
-        <CalibrationLine
-          subset={fight.weightClass ?? undefined}
-          realizedRate={calibration?.realizedRate}
-          sampleSize={calibration?.sampleSize}
-        />
+      {fight.status === "scheduled" && prediction === null ? (
+        <NoConfidentPick message="Prediction temporarily unavailable." />
+      ) : (
+        <>
+          <PredictionBar
+            variant={fight.status === "completed" ? "result" : "large"}
+            {...(prediction
+              ? deriveFavoredFighter(
+                  prediction.probFighterA,
+                  fighterA.fighter.fullName,
+                  fighterB.fighter.fullName
+                )
+              : {})}
+            confident={prediction?.confident}
+            favoredWon={favoredWon}
+            {...(prediction ? (parseCalibrationBucket(prediction.calibrationBucket) ?? {}) : {})}
+          />
+          {prediction !== null && prediction.confident !== false && (
+            <PredictionWhy text={prediction.oneLine} />
+          )}
+          {prediction !== null && prediction.confident !== false && (
+            <CalibrationLine
+              subset={fight.weightClass ?? undefined}
+              realizedRate={calibration?.realizedRate}
+              sampleSize={calibration?.sampleSize}
+            />
+          )}
+          {fight.status !== "completed" && prediction !== null && (
+            <p className="text-text-muted font-mono text-[11px] tracking-[0.1em] text-center uppercase">
+              Prediction last updated{" "}
+              <time dateTime={prediction.generatedAt.toISOString()}>
+                {formatTimeAgo(prediction.generatedAt)}
+              </time>
+            </p>
+          )}
+        </>
       )}
 
       {/* Result (completed fights only) */}

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { captureMessage } from "@sentry/nextjs";
 import { cacheLife, cacheTag } from "next/cache";
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -271,6 +272,25 @@ export async function getFightPageData(
     .where(eq(predictions.fightId, fightRow.id))
     .orderBy(desc(predictions.generatedAt))
     .limit(1);
+
+  // 7b. Non-fatal telemetry: a scheduled fight with no prediction row is the
+  //     DB-observable proxy for "the ML service hasn't produced one" (Story 4.10) —
+  //     there is no synchronous web -> ml-service call to fail against directly.
+  //     Completed and cancelled fights are both distinct, permanent, expected
+  //     no-prediction states (historical/pre-ML-rollout data, or a fight that will
+  //     never happen) and must not trigger this.
+  if (!predictionRow && fightRow.status === "scheduled") {
+    const requestId = crypto.randomUUID();
+    try {
+      captureMessage("ml_prediction_unavailable", {
+        level: "warning",
+        tags: { fightId: fightRow.id },
+        extra: { requestId, fightStatus: fightRow.status },
+      });
+    } catch {
+      // Telemetry must never break the page render.
+    }
+  }
 
   // 8. Calibration row for the matching weight class + gender + probability
   //    bucket (optional). Gender-filtered as of Story 4.8 — without it, a

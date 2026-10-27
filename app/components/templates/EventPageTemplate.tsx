@@ -66,7 +66,13 @@ export function EventPageTemplate({ data, className }: EventPageTemplateProps) {
         )}
         {gradedFights.length > 0 && (
           <p className="text-text-muted font-mono text-[11px] tracking-[0.1em]">
-            BrawlIQ went {correctCount}/{gradedFights.length} on this card
+            BrawlIQ went {correctCount}/{gradedFights.length} on this card{" "}
+            <Link
+              href={`/${league.slug}/calibration`}
+              className="text-text-muted hover:text-brand-gold transition-colors"
+            >
+              See full accuracy →
+            </Link>
           </p>
         )}
       </section>
