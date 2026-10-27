@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 export const authControlClass =
@@ -16,9 +15,12 @@ export function SignInLink() {
       : "/auth/signin";
 
   return (
-    <Link href={href} className={authControlClass}>
+    // Plain <a>, not next/link: /auth/signin is a Route Handler that redirects off-origin to
+    // Supabase/Google. next/link would prefetch it as an RSC payload (fails with a CORS error,
+    // then falls back to a full navigation) and each prefetch would start a throwaway OAuth flow.
+    <a href={href} className={authControlClass}>
       Sign in
-    </Link>
+    </a>
   );
 }
 
