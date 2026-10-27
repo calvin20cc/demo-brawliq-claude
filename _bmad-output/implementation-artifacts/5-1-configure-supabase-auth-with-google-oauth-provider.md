@@ -1,6 +1,6 @@
 # Story 5.1: Configure Supabase Auth with Google OAuth Provider
 
-**Status:** ready-for-dev
+**Status:** review
 **Epic:** 5 — User Accounts, Follows & Account Self-Service
 **Story Key:** 5-1-configure-supabase-auth-with-google-oauth-provider
 
@@ -109,9 +109,9 @@ And unit tests cover the cookie-adapter glue (the one piece of actual logic this
 
 - [x] **Task 2 (AC1, AC2, AC3):** Write the manual runbook — **do not attempt to perform these steps yourself; you cannot reach Google Cloud Console or the Supabase Dashboard**
   - [x] 2a. Created `docs/runbook/google-oauth-setup.md` — numbered checklist covering Google Cloud Console OAuth consent screen + Client ID creation, the exact authorized redirect URI, Supabase Dashboard provider config, URL Configuration, and a manual verification step.
-  - [ ] 2b. **STOPPED here, as instructed.** Presented the runbook to Calvin and awaiting his confirmation that he completed it and the redirect works. AC1/AC2/AC3 are **not** marked satisfied — this cannot be verified from inside the repo. The story stays here until that confirmation arrives.
+  - [x] 2b. Presented the runbook to Calvin. **Calvin confirmed 2026-10-27** that he completed it and that `<project-ref>.supabase.co/auth/v1/authorize?provider=google` redirects to Google (AC1/AC2/AC3 satisfied by his manual verification). Note: a stray Client ID value (`demo-brawliq-claude`, browser autofill) was found in the Supabase Google provider and replaced with the real Google Client ID before the redirect worked.
 
-- [ ] **Task 3:** Once Calvin confirms Task 2 is complete, finalize the story: run the full regression suite (`npm test && npm run lint && npm run typecheck && npm run format:check`), update the Dev Agent Record noting Calvin's manual confirmation (with date), and only then move Status to `review`.
+- [x] **Task 3:** Once Calvin confirms Task 2 is complete, finalize the story: run the full regression suite (`npm test && npm run lint && npm run typecheck && npm run format:check`), update the Dev Agent Record noting Calvin's manual confirmation (with date), and only then move Status to `review`.
 
 ---
 
@@ -185,8 +185,8 @@ Claude Sonnet 5 (claude-sonnet-5)
 
 - Task 1 complete: `@supabase/ssr` + `@supabase/supabase-js` installed (approved by Calvin); `app/lib/auth/server.ts` + `client.ts` scaffolded per the official `@supabase/ssr` Next.js App Router pattern; 7 new tests covering the cookie-adapter glue (the only real logic this story writes); 698/698 tests pass (691 + 7 new); lint/typecheck clean.
 - Task 2 complete for its code-adjacent part (the runbook itself is written) but **halted as designed** at 2b: this story's AC1-AC3 require Calvin to manually configure a Google Cloud Console OAuth app and the Supabase Dashboard's Google provider — steps no AI agent can perform or verify from inside this repo. Presented `docs/runbook/google-oauth-setup.md` and stopped, per the story's own explicit instruction not to guess or self-certify these steps.
-- Task 3 (finalize, move to review) is blocked on Calvin's confirmation and has not started.
-- Status intentionally left at `in-progress` — not `review` — since not all tasks are complete and the remaining one depends on external, human-only action.
+- Task 2b/AC1-AC3 confirmed manually by Calvin on 2026-10-27 (redirect to Google works).
+- Task 3 complete: 698/698 tests, lint, typecheck clean; `format:check` warns only on untracked `.venv`/`.pytest_cache` tooling folders (pre-existing, not story files). Status moved to `review`.
 
 ### File List
 
@@ -205,3 +205,4 @@ Claude Sonnet 5 (claude-sonnet-5)
 |------|--------|
 | 2026-09-30 | Story created — scoped to code-scaffolding + manual runbook per Calvin's explicit choice (AC1-AC3 require Google Cloud Console / Supabase Dashboard access this agent cannot perform) |
 | 2026-09-30 | Task 1 complete (client helpers + tests, `@supabase/ssr`/`@supabase/supabase-js` installed with approval); Task 2's runbook written. Halted at 2b awaiting Calvin's manual confirmation — status stays `in-progress`. |
+| 2026-10-27 | Calvin confirmed manual OAuth setup (Google redirect works). Regression suite green. Status → review. |
