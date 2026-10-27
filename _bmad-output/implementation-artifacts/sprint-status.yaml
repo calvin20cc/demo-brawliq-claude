@@ -37,7 +37,8 @@
 generated: 2026-06-03
 # 2026-09-30: story 4-11 code review → done (0 decision-needed, 3 patches applied, 3 deferred, 12 dismissed)
 # 2026-09-30: story 4-11 code review (review → done); 3-layer review. 12 dismissed, mostly refuted against established codebase precedent (fight page's generateMetadata shape, sitemap's unnormalized weight-class query, every other skeleton's arbitrary row count, Story 4.9's revalidation-tag mechanism). 3 patches applied: generateMetadata() now checks for an invalid league (previously built full indexable metadata regardless, then 404'd on render); removed a dead always-true ternary in the template (query's own accumulation logic guarantees graded >= 1 for any bucket present); added a note + test for the previously-unhandled "graded prediction with no recorded weight class" state. 3 deferred (decorative arrow in link accessible name — matches a pre-existing "View fight →" issue in the same file, fix both together later; no visible freshness indicator despite cacheLife("days") — 4.10 precedent exists for this; no error.tsx for the route — systemic gap, no route in this codebase has one). 691/691 tests pass (690 + 1 new); lint/typecheck/format clean.
-last_updated: 2026-10-27  # story 5-1 code review → done
+last_updated: 2026-10-27  # story 5-2 created (backlog → ready-for-dev)
+# 2026-10-27: story 5-2 created (backlog → ready-for-dev); sign-in/sign-out flow + session proxy. Key findings baked in: Next 16 renamed middleware.ts → proxy.ts (epic AC predates this); SameSite=Strict (NFR-S3) breaks the OAuth PKCE round-trip so Lax+HttpOnly+Secure is recommended (Open Question 1, needs Calvin's call); HttpOnly means no browser-client session reads; default post-sign-in path is "/" until /home exists (5.5); AuthControls must sit in Suspense under cacheComponents. Pulls in 3 of the 4 items deferred from the 5.1 review.
 # 2026-10-27: story 5-1 code review (review → done); 3-layer review. 1 decision (keep redirect wildcards), 3 runbook patches applied (test users, preview URLs, stale wording), 4 deferred to 5.2+ (env validation, setAll error handling, setAll headers arg, middleware naming check), 15 dismissed.
 # 2026-10-27: story 5-1 finalized (in-progress → review); Calvin manually confirmed Google OAuth redirect works; 698/698 tests, lint, typecheck clean.
 # 2026-09-30: story 5-1 dev started (ready-for-dev → in-progress); Task 1 complete (app/lib/auth/server.ts+client.ts Supabase SSR client helpers, @supabase/ssr + @supabase/supabase-js installed with approval, 7 new tests, 698/698 total). Task 2's runbook (docs/runbook/google-oauth-setup.md) written, then HALTED as designed — AC1-AC3 require Calvin to manually configure a Google Cloud Console OAuth app + the Supabase Dashboard's Google provider, which cannot be performed or verified by an AI agent. Story stays in-progress until Calvin confirms the runbook is complete and the redirect works; only then does Task 3 (finalize → review) proceed.
@@ -163,7 +164,7 @@ development_status:
   # Epic 5: User Accounts, Follows & Account Self-Service
   epic-5: in-progress
   5-1-configure-supabase-auth-with-google-oauth-provider: done
-  5-2-implement-sign-in-sign-out-flow-and-middleware: backlog
+  5-2-implement-sign-in-sign-out-flow-and-middleware: ready-for-dev
   5-3-create-users-follows-tables-rls-policies: backlog
   5-4-build-followbutton-follow-unfollow-server-actions: backlog
   5-5-build-homeviewtemplate-and-home-route: backlog
