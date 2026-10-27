@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_POST_SIGNIN_PATH, isProtectedPath, safeNextPath } from "./paths";
+import { afterEach } from "vitest";
+import { DEFAULT_POST_SIGNIN_PATH, isProtectedPath, safeNextPath, siteOrigin } from "./paths";
 
 describe("safeNextPath", () => {
   it.each(["/", "/fighter/jon-jones", "/ufc/fighter/x?tab=stats&y=1", "/compare/ufc/a/b#section"])(
@@ -45,5 +46,57 @@ describe("isProtectedPath", () => {
   it.each(["/", "/ufc/fighter/x", "/homepage", "/accounts", "/compare/ufc/a/b", "/auth/signin"])(
     "does not protect %s",
     (p) => expect(isProtectedPath(p)).toBe(false)
+  );
+});
+
+describe("safeNextPath — auth loop and control chars", () => {
+  it.each(["/auth/signin", "/auth/callback?x=1", "/auth", "/auth?next=/"])(
+    "rejects %s (would restart OAuth)",
+    (p) => expect(safeNextPath(p)).toBe(DEFAULT_POST_SIGNIN_PATH)
+  );
+
+  it("rejects DEL (0x7f)", () => {
+    expect(safeNextPath("/a\u007fb")).toBe(DEFAULT_POST_SIGNIN_PATH);
+  });
+
+  it("still accepts paths that merely start with 'auth' as a word", () => {
+    expect(safeNextPath("/authors/x")).toBe("/authors/x");
+  });
+});
+
+describe("isProtectedPath — encoded / odd paths", () => {
+  it.each(["/%68ome", "/%61ccount/delete", "//home", "/account//x", "/home%2Fx"])(
+    "protects %s",
+    (p) => expect(isProtectedPath(p)).toBe(true)
+  );
+
+  it("does not throw on malformed percent-encoding", () => {
+    expect(isProtectedPath("/%E0%A4%A")).toBe(false);
+  });
+});
+
+describe("siteOrigin", () => {
+  const original = process.env.NEXT_PUBLIC_SITE_URL;
+  afterEach(() => {
+    if (original === undefined) delete process.env.NEXT_PUBLIC_SITE_URL;
+    else process.env.NEXT_PUBLIC_SITE_URL = original;
+  });
+
+  it("uses the request origin when unset", () => {
+    delete process.env.NEXT_PUBLIC_SITE_URL;
+    expect(siteOrigin("http://localhost:3000/auth/signin?x=1")).toBe("http://localhost:3000");
+  });
+
+  it("normalises a configured URL to its origin (strips trailing slash and path)", () => {
+    process.env.NEXT_PUBLIC_SITE_URL = "https://brawliq.com/some/path/";
+    expect(siteOrigin("http://localhost:3000/x")).toBe("https://brawliq.com");
+  });
+
+  it.each(["brawliq.com", "javascript:alert(1)", "ftp://brawliq.com", "   "])(
+    "falls back to the request origin for invalid value %j",
+    (bad) => {
+      process.env.NEXT_PUBLIC_SITE_URL = bad;
+      expect(siteOrigin("http://localhost:3000/x")).toBe("http://localhost:3000");
+    }
   );
 });

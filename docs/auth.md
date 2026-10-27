@@ -44,6 +44,14 @@ TopNav "Sign out"  ──►  Server Action signOut() → auth.signOut(), revali
 - **`cacheComponents`:** anything reading cookies or `usePathname()` in the root layout must sit inside `<Suspense>`,
   otherwise every page loses its prerender. Verify with `npm run build` (pages should stay `◐`).
 
+## Supabase Redirect URLs
+
+`/auth/callback` must be allowed in Supabase Dashboard → Authentication → URL Configuration → **Redirect URLs**,
+otherwise Supabase falls back to the Site URL and the code exchange never reaches the app. The wildcards from the
+5.1 runbook (`http://localhost:3000/**`, `https://brawliq.com/**`) already cover it; add any preview-deploy pattern
+(e.g. `https://*-<team>.vercel.app/**`). `NEXT_PUBLIC_SITE_URL` must match the host you browse (the PKCE verifier
+cookie is host-bound); if unset or invalid, the request origin is used.
+
 ## Manual verification checklist
 
 1. `npm run dev`, open `http://localhost:3000/ufc/fighter/<any>` → click **Sign in** → Google → you return to the

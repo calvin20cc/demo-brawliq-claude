@@ -238,3 +238,10 @@ Story 1-8 additions were clean. All findings are in earlier-story code and surfa
 - **`setAll` swallows all errors and aborts on a mid-list throw** (`app/lib/auth/server.ts`) — the bare catch also hides non-Server-Component failures and `forEach` stops at the first throw (possible partial chunked-cookie write). Revisit when Story 5.2 adds real middleware.
 - **`setAll` ignores its `headers` argument** (`app/lib/auth/server.ts`) — installed @supabase/ssr passes cache-control headers that must be set on the response with refreshed cookies, or a CDN could cache auth responses. Handle in Story 5.2's middleware/callback.
 - **Verify "middleware" naming against this repo's Next.js docs before Story 5.2** — AGENTS.md warns of breaking changes; the file convention may have been renamed.
+
+## Deferred from: code review of story-5.2 (2026-10-27)
+
+- **Sign-in link drops the query string** (`app/components/nav/SignInLink.tsx`) — Task 6c asked for `usePathname()+search`. Doing it needs `useSearchParams` (prerender bailout / Suspense) or reading `window.location` at click time. Path-only degrades safely.
+- **Auth fallback skeleton is a fixed 34×76px; no account indicator below `lg`** — the nav shifts at `lg` when the email label streams in, and signed-in mobile users see only "Sign out". Revisit with the 5.6 BottomTabBar / an account menu.
+- **`server.ts` `setAll` still swallows errors and ignores `headers` in Route Handlers/Actions** — only `updateSession` honours them. Route Handler cookie writes don't throw and the auth routes now set no-store manually; revisit if more cookie-writing handlers appear.
+- **Replayed/refreshed `?code=` while already signed in shows a false auth-error toast** — `/auth/callback` fails on the second exchange. Rare; could check `getClaims()` before failing.

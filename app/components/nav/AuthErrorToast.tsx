@@ -16,7 +16,8 @@ export function AuthErrorToast() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("auth_error") !== "1") return;
-    toast.error("We couldn't sign you in. Please try again.");
+    // Stable id: React Strict Mode double-invokes effects in dev; sonner dedupes by id.
+    toast.error("We couldn't sign you in. Please try again.", { id: "auth-error" });
     params.delete("auth_error");
     const query = params.toString();
     router.replace(query ? `${pathname}?${query}` : pathname);

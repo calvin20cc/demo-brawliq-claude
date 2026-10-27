@@ -71,4 +71,28 @@ describe("GET /auth/signin", () => {
     const res = await call("/auth/signin");
     expect(res.headers.get("location")).toBe("http://localhost:3000/?auth_error=1");
   });
+
+  it("redirects to /?auth_error=1 (not a 500) when signInWithOAuth throws", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockSignInWithOAuth.mockRejectedValue(new Error("network"));
+    const res = await call("/auth/signin");
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("http://localhost:3000/?auth_error=1");
+  });
+
+  it("marks every response private, no-store", async () => {
+    const ok = await call("/auth/signin");
+    expect(ok.headers.get("cache-control")).toBe("private, no-store");
+    mockSignInWithOAuth.mockResolvedValue({ data: {}, error: null });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const failed = await call("/auth/signin");
+    expect(failed.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("does not bounce back into /auth/* via next", async () => {
+    await call(`/auth/signin?next=${encodeURIComponent("/auth/signin")}`);
+    expect(mockSignInWithOAuth.mock.calls[0]![0].options.redirectTo).toBe(
+      `http://localhost:3000/auth/callback?next=${encodeURIComponent("/")}`
+    );
+  });
 });

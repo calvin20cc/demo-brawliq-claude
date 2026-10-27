@@ -1,6 +1,6 @@
 # Story 5.2: Implement Sign-In/Sign-Out Flow and Middleware
 
-Status: review
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -60,6 +60,26 @@ Source: `epics.md` Story 5.2, adjusted for Next.js 16 (see Dev Notes → "Correc
   - [x] 7a. Add a short "Auth flow" section to `docs/runbook/google-oauth-setup.md` or a new `docs/auth.md`: flow diagram, cookie flags, where proxy lives, the Supabase **Redirect URLs** requirement that `/auth/callback` is covered (the wildcards from 5.1 already do).
   - [x] 7b. Write the manual browser verification checklist for Calvin (in `docs/auth.md`): sign in → lands on origin page signed in; refresh keeps session; sign out → `/` signed out; hostile `next` ignored; cookie flags visible in DevTools. **Calvin executed it 2026-10-27 — passed.**
   - [x] 7c. `npm test && npm run lint && npm run typecheck && npm run format:check`, plus `npm run build` if the sandbox can reach Supabase (a prior story noted it couldn't — record honestly if skipped).
+
+### Review Findings
+
+- [x] [Review][Decision] **Resolved 2026-10-27: option 1 — `scope: "local"` (becomes a patch, below).** `signOut()` scope — Supabase's default `signOut()` is **global** (revokes the user's sessions on every device) and, if the API call fails, the user is redirected home still signed in with no message. Options: (1) `scope: "local"` — sign out this browser only (conventional expectation; works offline); (2) keep global (stronger security, surprises users); (3) global but fall back to clearing local cookies on failure.
+- [x] [Review][Patch] `updateSession`: a `getClaims()` throw (network/JWKS/missing env) 500s every page, public ones included — catch and treat as signed-out (public pages pass, protected pages redirect) [app/lib/auth/proxy.ts:37]
+- [x] [Review][Patch] Protected redirect uses 307, which re-POSTs a Server Action to GET-only `/auth/signin` (405) — use 303 for non-GET/HEAD [app/lib/auth/proxy.ts:41]
+- [x] [Review][Patch] `setAll` rebuilds `response` on every call, dropping cookies/headers from earlier calls — accumulate into one jar and apply once [app/lib/auth/proxy.ts:22]
+- [x] [Review][Patch] `isProtectedPath` misses percent-encoded paths (`/%68ome`) that Next decodes at routing — decode (safely) before matching [app/lib/auth/paths.ts:20]
+- [x] [Review][Patch] `safeNextPath` accepts `/auth/*` — `next=/auth/signin` loops OAuth after sign-in; also reject DEL (0x7f) [app/lib/auth/paths.ts:28]
+- [x] [Review][Patch] `siteOrigin` trusts `NEXT_PUBLIC_SITE_URL` unvalidated (no scheme / has a path → bad redirects) — parse with `new URL()`, fall back to request origin [app/lib/auth/paths.ts:50]
+- [x] [Review][Patch] `/auth/signin` and `/auth/callback` 500 when `createClient`/`signInWithOAuth`/`exchangeCodeForSession` *throw* (AC9) and log nothing on failure — wrap in try/catch → `/?auth_error=1` + `console.error`; add tests [app/auth/signin/route.ts:10, app/auth/callback/route.ts:19]
+- [x] [Review][Patch] Redirects from `/auth/signin` and `/auth/callback` carry session/verifier `Set-Cookie` without `Cache-Control: private, no-store` [app/auth/*/route.ts]
+- [x] [Review][Patch] `signOut()` should use `signOut({ scope: "local" })` (this browser only — Calvin's call), and failure/throw leaves the session cookies in place — clear `sb-*` cookies as a fail-safe [app/actions/auth.ts:13]
+- [x] [Review][Patch] `proxy.ts` matcher is untested (AC5) and excludes only a few static extensions (fonts/css/js/json/webmanifest/txt/xml under `public/` pay a Supabase round-trip) [proxy.ts:11]
+- [x] [Review][Patch] `docs/auth.md` lacks the Supabase Redirect URLs note required by Task 7a [docs/auth.md]
+- [x] [Review][Patch] `AuthErrorToast` can double-fire in React Strict Mode (dev) — give the toast a stable `id` [app/components/nav/AuthErrorToast.tsx:16]
+- [x] [Review][Defer] Sign-in link drops the query string (Task 6c asked for path+search) [app/components/nav/SignInLink.tsx:13] — deferred, needs `useSearchParams` (prerender bailout / Suspense) or a click-time `window.location` read; path-only is a safe degradation
+- [x] [Review][Defer] Auth fallback skeleton is a fixed 34×76px (nav shifts at `lg` when the email label streams in) and below `lg` the signed-in state shows no account indicator [app/components/nav/SignInLink.tsx:30, AuthControls.tsx] — deferred, cosmetic; revisit with the 5.6 BottomTabBar / account menu
+- [x] [Review][Defer] `server.ts` `setAll` still swallows errors and ignores `headers` when used from Route Handlers/Actions (only `updateSession` honours them) [app/lib/auth/server.ts:15] — deferred, Route Handler cookie writes don't throw; no-store is set manually on the auth routes
+- [x] [Review][Defer] A replayed/refreshed `?code=` while already signed in shows a false "couldn't sign you in" toast [app/auth/callback/route.ts:19] — deferred, rare; could check `getClaims()` before failing
 
 ## Dev Notes
 
@@ -179,5 +199,6 @@ Claude Sonnet 5.5 (claude-sonnet-5-5)
 | Date | Change |
 | ---- | ------ |
 | 2026-10-27 | Story created (ready-for-dev) |
+| 2026-10-27 | Code review (3-layer): 1 decision (signOut scope → local), 12 patches applied, 4 deferred, ~20 dismissed. 820 tests, lint/typecheck clean. Status → done. |
 | 2026-10-27 | Calvin's browser verification passed; Sign in link switched to plain `<a>` (182f284). |
 | 2026-10-27 | Implemented sign-in/out flow, session proxy, TopNav auth state; 772 tests, build + curl smoke test green. Status → review. Browser end-to-end verification pending (Calvin). |

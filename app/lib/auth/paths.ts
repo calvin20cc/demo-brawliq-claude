@@ -12,15 +12,24 @@ const MAX_NEXT_LENGTH = 2048;
 function hasBackslashOrControlChar(value: string): boolean {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
-    if (code === 0x5c || code <= 0x1f) return true;
+    if (code === 0x5c || code <= 0x1f || code === 0x7f) return true;
   }
   return false;
 }
 
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 export function isProtectedPath(pathname: string): boolean {
-  return PROTECTED_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
-  );
+  // Next decodes the path when routing, so `/%68ome` reaches /home — match on the decoded form,
+  // with repeated slashes collapsed.
+  const path = safeDecode(pathname).replace(/\/{2,}/g, "/");
+  return PROTECTED_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }
 
 // `next` round-trips through the OAuth flow as a query param, so it is attacker-controlled.
@@ -34,6 +43,8 @@ export function safeNextPath(
   // "//host" and "/\host" are protocol-relative / backslash-normalised by browsers.
   if (raw.startsWith("//") || raw.startsWith("/\\")) return fallback;
   if (hasBackslashOrControlChar(raw)) return fallback;
+  // Never bounce back into the auth routes (would restart OAuth in a loop).
+  if (raw === "/auth" || raw.startsWith("/auth/") || raw.startsWith("/auth?")) return fallback;
   // Decoded form must not become protocol-relative either (e.g. "/%2F%2Fevil.com").
   let decoded: string;
   try {
@@ -46,8 +57,17 @@ export function safeNextPath(
 }
 
 // Origin used to build the OAuth `redirectTo` and post-auth redirects. Prefer the configured
-// site URL (so it matches the Supabase redirect allow-list); fall back to the request origin.
+// site URL (so it matches the Supabase redirect allow-list); fall back to the request origin
+// when it is unset or not a valid http(s) URL.
 export function siteOrigin(requestUrl: string): string {
-  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, "");
-  return configured || new URL(requestUrl).origin;
+  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (configured) {
+    try {
+      const url = new URL(configured);
+      if (url.protocol === "http:" || url.protocol === "https:") return url.origin;
+    } catch {
+      // fall through to the request origin
+    }
+  }
+  return new URL(requestUrl).origin;
 }

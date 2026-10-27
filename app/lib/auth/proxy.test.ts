@@ -12,6 +12,7 @@ vi.mock("@supabase/ssr", () => ({
 }));
 
 import { updateSession } from "./proxy";
+import { config as proxyConfig } from "../../../proxy";
 
 interface Adapter {
   cookieOptions: Record<string, unknown>;
@@ -124,4 +125,91 @@ describe("updateSession", () => {
     expect(res.cookies.get("sb-x-auth-token")).toBeDefined();
     expect(res.headers.get("cache-control")).toBe("private, no-store");
   });
+});
+
+describe("updateSession — resilience", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("treats a getClaims() throw as signed-out: public pages still render", async () => {
+    mockGetClaims.mockRejectedValue(new Error("JWKS unreachable"));
+    const res = await updateSession(req("/ufc/fighter/x"));
+    expect(res.status).toBe(200);
+    expect(console.error).toHaveBeenCalled();
+  });
+
+  it("fails closed on a protected route when getClaims() throws", async () => {
+    mockGetClaims.mockRejectedValue(new Error("JWKS unreachable"));
+    const res = await updateSession(req("/home"));
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/auth/signin");
+  });
+
+  it("survives createServerClient throwing (missing env)", async () => {
+    mockCreateServerClient.mockImplementation(() => {
+      throw new Error("Missing Supabase URL");
+    });
+    const res = await updateSession(req("/"));
+    expect(res.status).toBe(200);
+  });
+
+  it("uses 303 (not 307) when a non-GET hits a protected route", async () => {
+    mockGetClaims.mockResolvedValue({ data: null, error: null });
+    const res = await updateSession(
+      new NextRequest("http://localhost:3000/account/delete", { method: "POST" })
+    );
+    expect(res.status).toBe(303);
+  });
+
+  it("matches percent-encoded protected paths", async () => {
+    mockGetClaims.mockResolvedValue({ data: null, error: null });
+    const res = await updateSession(req("/%68ome"));
+    expect(res.status).toBe(307);
+  });
+
+  it("keeps cookies/headers from earlier setAll calls when setAll runs twice", async () => {
+    mockCreateServerClient.mockReturnValue({
+      auth: {
+        getClaims: async () => {
+          adapter().cookies.setAll([{ name: "a", value: "1", options: {} }], { "X-One": "1" });
+          adapter().cookies.setAll([{ name: "b", value: "2", options: {} }], { "X-Two": "2" });
+          return { data: { claims: { sub: "u" } }, error: null };
+        },
+      },
+    });
+    const res = await updateSession(req("/"));
+    expect(res.cookies.get("a")?.value).toBe("1");
+    expect(res.cookies.get("b")?.value).toBe("2");
+    expect(res.headers.get("x-one")).toBe("1");
+    expect(res.headers.get("x-two")).toBe("2");
+  });
+});
+
+describe("proxy config.matcher", () => {
+  // Next compiles each matcher entry as an anchored path pattern; the negative-lookahead form
+  // used here is also valid as a plain regex, so test it as one.
+  const matcher = new RegExp(`^${proxyConfig.matcher[0]}$`);
+
+  it.each([
+    "/",
+    "/home",
+    "/account/delete",
+    "/ufc/fighter/jon-jones",
+    "/auth/signin",
+    "/compare/ufc/a/b",
+  ])("runs on page route %s", (p) => expect(matcher.test(p)).toBe(true));
+
+  it.each([
+    "/api/revalidate",
+    "/api/search/suggestions",
+    "/_next/static/chunks/app.js",
+    "/_next/image",
+    "/favicon.ico",
+    "/robots.txt",
+    "/sitemap.xml",
+    "/logo.svg",
+    "/fonts/inter.woff2",
+    "/manifest.webmanifest",
+  ])("skips %s", (p) => expect(matcher.test(p)).toBe(false));
 });

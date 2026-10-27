@@ -65,4 +65,24 @@ describe("GET /auth/callback", () => {
     const res = await call("?code=abc&next=/home");
     expect(res.headers.get("location")).toBe("https://brawliq.com/home");
   });
+
+  it("redirects to /?auth_error=1 (not a 500) when exchangeCodeForSession throws", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockExchange.mockRejectedValue(new Error("network"));
+    const res = await call("?code=abc&next=/home");
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("http://localhost:3000/?auth_error=1");
+  });
+
+  it("marks success and failure redirects private, no-store", async () => {
+    const ok = await call("?code=abc");
+    expect(ok.headers.get("cache-control")).toBe("private, no-store");
+    const failed = await call("?next=/home");
+    expect(failed.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("never redirects into /auth/* after sign-in", async () => {
+    const res = await call(`?code=abc&next=${encodeURIComponent("/auth/signin")}`);
+    expect(res.headers.get("location")).toBe("http://localhost:3000/");
+  });
 });

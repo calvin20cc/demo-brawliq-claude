@@ -30,6 +30,7 @@ describe("AuthErrorToast", () => {
     window.history.replaceState(null, "", "/?auth_error=1");
     render(<AuthErrorToast />);
     expect(mockToastError).toHaveBeenCalledTimes(1);
+    expect(mockToastError).toHaveBeenCalledWith(expect.any(String), { id: "auth-error" });
     expect(mockReplace).toHaveBeenCalledWith("/ufc/fighter/x");
   });
 
