@@ -33,6 +33,7 @@ const baseColumns = {
 // Native Postgres enums (never stringly-typed columns) per the naming rules.
 export const fightStatus = pgEnum("fight_status", ["scheduled", "completed", "cancelled"]);
 export const ingestStatus = pgEnum("ingest_status", ["running", "success", "failed"]);
+export const followTargetType = pgEnum("follow_target_type", ["fighter", "fight", "event"]);
 
 // ── Dimension ───────────────────────────────────────────────────────────────
 // `leagues` IS the league dimension, so it carries no league_id/data_source.
@@ -282,3 +283,40 @@ export const auditLog = pgTable("audit_log", {
   payloadJsonb: jsonb("payload_jsonb"),
   requestId: uuid("request_id"),
 });
+
+// ── User domain (Story 5.3) ─────────────────────────────────────────────────────
+// RLS-protected: each row is readable/writable only by its owner (policies live in the
+// hand-authored 0011 migration — drizzle-kit does not derive them from this schema). The plain
+// `db` client connects as `postgres` and BYPASSES RLS; use withUserContext() for these tables.
+
+// `users.id` IS `auth.users.id` (FK + ON DELETE CASCADE added in migration 0011, since
+// drizzle-kit can't reference the auth schema), so it deliberately has NO default.
+// Rows are created by the `on_auth_user_created` trigger on first sign-in, not by app code.
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey(),
+  createdAt: baseColumns.createdAt,
+  updatedAt: baseColumns.updatedAt,
+  email: text("email").notNull(),
+  displayName: text("display_name"),
+});
+
+// A user following a fighter, fight or event. `target_id` is polymorphic (which table it points
+// at depends on `target_type`), so it has NO foreign key: orphans are possible if a target is
+// ever hard-deleted — readers must INNER JOIN to the target table rather than assume it exists.
+export const follows = pgTable(
+  "follows",
+  {
+    ...baseColumns,
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    targetType: followTargetType("target_type").notNull(),
+    targetId: uuid("target_id").notNull(),
+  },
+  (t) => [
+    // Follow is idempotent: one row per (user, target).
+    uniqueIndex("idx_follows_user_id_target_type_target_id").on(t.userId, t.targetType, t.targetId),
+    // "My follows, newest first" for the Story 5.5 home view.
+    index("idx_follows_user_id_created_at").on(t.userId, t.createdAt),
+  ]
+);

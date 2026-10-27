@@ -1,6 +1,6 @@
 # Story 5.3: Create Users, Follows Tables + RLS Policies
 
-Status: ready-for-dev
+Status: in-progress
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -29,16 +29,16 @@ Source: `epics.md` Story 5.3, made precise against this repo's actual DB tooling
 
 ## Tasks / Subtasks
 
-- [ ] **Task 1 — Schema + types (AC: 1, 2, 4, 7)**
-  - [ ] 1a. In `app/lib/db/schema.ts` add `followTargetType = pgEnum("follow_target_type", ["fighter", "fight", "event"])`.
-  - [ ] 1b. Add `users` table: `...baseColumns` but **`id` without `defaultRandom()`** (id comes from `auth.users`) — define `id: uuid("id").primaryKey()` explicitly then `createdAt`/`updatedAt`; `email: text("email").notNull()`, `displayName: text("display_name")`. Unique index `idx_users_email`? — **no**: Supabase Auth already enforces email uniqueness; do not duplicate.
-  - [ ] 1c. Add `follows` table: `...baseColumns`, `userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" })`, `targetType: followTargetType("target_type").notNull()`, `targetId: uuid("target_id").notNull()`; `uniqueIndex("idx_follows_user_id_target_type_target_id")` and `index("idx_follows_user_id_created_at").on(t.userId, t.createdAt)`.
-  - [ ] 1d. `app/lib/db/types.ts`: export `User`, `NewUser`, `Follow`, `NewFollow`, and `FollowTargetType`.
-  - [ ] 1e. Update `schema.test.ts`: add `users`, `follows` to `EXPECTED_TABLES`; add assertions for the follows unique index/columns and that `users.id` has no default.
-- [ ] **Task 2 — Hand-authored migration `0011` (AC: 1–6, 8, 9)** — *do NOT run `npm run db:generate`* (see Dev Notes: stale snapshot trap)
-  - [ ] 2a. Create `supabase/migrations/0011_users_follows_rls.sql` (use `--> statement-breakpoint` between statements, as 0001/0008 do) containing, in order: `CREATE TYPE follow_target_type`; `CREATE TABLE users` (+ `FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE`); `CREATE TABLE follows` (+ FK, unique + index); `set_updated_at` triggers for both; `handle_new_user()` `SECURITY DEFINER` function with `SET search_path = ''` and the `AFTER INSERT ON auth.users` trigger; backfill `INSERT … SELECT … FROM auth.users ON CONFLICT DO NOTHING`; `ENABLE ROW LEVEL SECURITY` + policies for both tables.
-  - [ ] 2b. Add the journal entry to `supabase/migrations/meta/_journal.json` (`idx: 11`, `tag: "0011_users_follows_rls"`, `breakpoints: true`). **`when` must be greater than every existing `when` (max currently `1784692095374`)** — use `Date.now()`; drizzle-kit skips migrations whose `when` is not newer than the last applied one.
-  - [ ] 2c. Policy details (copy this shape):
+- [x] **Task 1 — Schema + types (AC: 1, 2, 4, 7)**
+  - [x] 1a. In `app/lib/db/schema.ts` add `followTargetType = pgEnum("follow_target_type", ["fighter", "fight", "event"])`.
+  - [x] 1b. Add `users` table: `...baseColumns` but **`id` without `defaultRandom()`** (id comes from `auth.users`) — define `id: uuid("id").primaryKey()` explicitly then `createdAt`/`updatedAt`; `email: text("email").notNull()`, `displayName: text("display_name")`. Unique index `idx_users_email`? — **no**: Supabase Auth already enforces email uniqueness; do not duplicate.
+  - [x] 1c. Add `follows` table: `...baseColumns`, `userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" })`, `targetType: followTargetType("target_type").notNull()`, `targetId: uuid("target_id").notNull()`; `uniqueIndex("idx_follows_user_id_target_type_target_id")` and `index("idx_follows_user_id_created_at").on(t.userId, t.createdAt)`.
+  - [x] 1d. `app/lib/db/types.ts`: export `User`, `NewUser`, `Follow`, `NewFollow`, and `FollowTargetType`.
+  - [x] 1e. Update `schema.test.ts`: add `users`, `follows` to `EXPECTED_TABLES`; add assertions for the follows unique index/columns and that `users.id` has no default.
+- [x] **Task 2 — Hand-authored migration `0011` (AC: 1–6, 8, 9)** — *do NOT run `npm run db:generate`* (see Dev Notes: stale snapshot trap)
+  - [x] 2a. Create `supabase/migrations/0011_users_follows_rls.sql` (use `--> statement-breakpoint` between statements, as 0001/0008 do) containing, in order: `CREATE TYPE follow_target_type`; `CREATE TABLE users` (+ `FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE`); `CREATE TABLE follows` (+ FK, unique + index); `set_updated_at` triggers for both; `handle_new_user()` `SECURITY DEFINER` function with `SET search_path = ''` and the `AFTER INSERT ON auth.users` trigger; backfill `INSERT … SELECT … FROM auth.users ON CONFLICT DO NOTHING`; `ENABLE ROW LEVEL SECURITY` + policies for both tables.
+  - [x] 2b. Add the journal entry to `supabase/migrations/meta/_journal.json` (`idx: 11`, `tag: "0011_users_follows_rls"`, `breakpoints: true`). **`when` must be greater than every existing `when` (max currently `1784692095374`)** — use `Date.now()`; drizzle-kit skips migrations whose `when` is not newer than the last applied one.
+  - [x] 2c. Policy details (copy this shape):
     ```sql
     CREATE POLICY "follows_select_own" ON "follows" FOR SELECT TO authenticated USING ((select auth.uid()) = user_id);
     CREATE POLICY "follows_insert_own" ON "follows" FOR INSERT TO authenticated WITH CHECK ((select auth.uid()) = user_id);
@@ -48,13 +48,13 @@ Source: `epics.md` Story 5.3, made precise against this repo's actual DB tooling
     CREATE POLICY "users_update_own" ON "users" FOR UPDATE TO authenticated USING ((select auth.uid()) = id) WITH CHECK ((select auth.uid()) = id);
     ```
     (`(select auth.uid())` — wrapped so Postgres evaluates it once per statement, not per row.)
-  - [ ] 2d. Trigger function must use `COALESCE(new.raw_user_meta_data->>'full_name', new.raw_user_meta_data->>'name')` for `display_name` and `new.email` for `email`; if `new.email` is NULL the insert would violate `NOT NULL` and **abort the sign-up** — guard it (`COALESCE(new.email, '')` or skip the insert) so an auth insert can never fail because of this trigger.
-  - [ ] 2e. Add a migration text test (`app/lib/db/migrations.test.ts`) that reads the SQL file and asserts: both tables have `ENABLE ROW LEVEL SECURITY`; the six policies exist; no `anon` policy / no `USING (true)` on these tables; the trigger function is `SECURITY DEFINER` with `search_path`; the journal has idx 11 with a `when` greater than all others. (CI has no database — this is the convention-level guard, like `schema.test.ts`.)
-- [ ] **Task 3 — RLS-aware Drizzle helper (AC: 7)**
-  - [ ] 3a. `app/lib/db/with-user-context.ts` (`import "server-only"`): `withUserContext<T>(userId: string, fn: (tx) => Promise<T>)` → `db.transaction(async (tx) => { await tx.execute(sql\`select set_config('request.jwt.claims', ${JSON.stringify({ sub: userId, role: "authenticated" })}, true)\`); await tx.execute(sql\`set local role authenticated\`); return fn(tx); })`. `true` = transaction-local, so nothing leaks across pooled connections (the runtime URL is Supabase's transaction pooler).
-  - [ ] 3b. `userId` must come from a **verified** source — add `getCurrentUserId()` in `app/lib/auth/server.ts` (or `user.ts`) returning `claims.sub` from `supabase.auth.getClaims()` (never from `getSession()`), `null` when signed out; the helper and Server Actions (5.4) combine the two. Validate `userId` is a UUID before use.
-  - [ ] 3c. Unit tests (mock `@/app/lib/db/client`): sets claims + role inside the transaction, passes the tx to `fn`, rethrows errors (transaction rolls back), rejects a non-UUID `userId`.
-  - [ ] 3d. Short doc comment + a section in `docs/auth.md`: "Use `withUserContext` for user-domain tables; the plain `db` client connects as `postgres` and **bypasses RLS**."
+  - [x] 2d. Trigger function must use `COALESCE(new.raw_user_meta_data->>'full_name', new.raw_user_meta_data->>'name')` for `display_name` and `new.email` for `email`; if `new.email` is NULL the insert would violate `NOT NULL` and **abort the sign-up** — guard it (`COALESCE(new.email, '')` or skip the insert) so an auth insert can never fail because of this trigger.
+  - [x] 2e. Add a migration text test (`app/lib/db/migrations.test.ts`) that reads the SQL file and asserts: both tables have `ENABLE ROW LEVEL SECURITY`; the six policies exist; no `anon` policy / no `USING (true)` on these tables; the trigger function is `SECURITY DEFINER` with `search_path`; the journal has idx 11 with a `when` greater than all others. (CI has no database — this is the convention-level guard, like `schema.test.ts`.)
+- [x] **Task 3 — RLS-aware Drizzle helper (AC: 7)**
+  - [x] 3a. `app/lib/db/with-user-context.ts` (`import "server-only"`): `withUserContext<T>(userId: string, fn: (tx) => Promise<T>)` → `db.transaction(async (tx) => { await tx.execute(sql\`select set_config('request.jwt.claims', ${JSON.stringify({ sub: userId, role: "authenticated" })}, true)\`); await tx.execute(sql\`set local role authenticated\`); return fn(tx); })`. `true` = transaction-local, so nothing leaks across pooled connections (the runtime URL is Supabase's transaction pooler).
+  - [x] 3b. `userId` must come from a **verified** source — add `getCurrentUserId()` in `app/lib/auth/server.ts` (or `user.ts`) returning `claims.sub` from `supabase.auth.getClaims()` (never from `getSession()`), `null` when signed out; the helper and Server Actions (5.4) combine the two. Validate `userId` is a UUID before use.
+  - [x] 3c. Unit tests (mock `@/app/lib/db/client`): sets claims + role inside the transaction, passes the tx to `fn`, rethrows errors (transaction rolls back), rejects a non-UUID `userId`.
+  - [x] 3d. Short doc comment + a section in `docs/auth.md`: "Use `withUserContext` for user-domain tables; the plain `db` client connects as `postgres` and **bypasses RLS**."
 - [ ] **Task 4 — Apply & verify live (AC: 8)** — **HALT for Calvin's explicit approval before touching the live database**
   - [ ] 4a. Ask Calvin to confirm applying `0011` to the live Supabase project (`npm run db:migrate`, uses `DIRECT_URL`). Remember the connection-pool lesson from 5.2 (see Dev Notes): don't run builds/dev servers in parallel with migrate.
   - [ ] 4b. After apply, verify with SQL (via `DIRECT_URL` psql/postgres.js script in the scratchpad, not committed): tables/enum/policies exist (`pg_policies`), RLS flag set (`pg_class.relrowsecurity`), backfill produced one `users` row per `auth.users` row.

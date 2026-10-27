@@ -1,5 +1,5 @@
 import { getTableColumns, is } from "drizzle-orm";
-import { PgTable } from "drizzle-orm/pg-core";
+import { PgTable, getTableConfig } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 
 import * as schema from "./schema";
@@ -29,6 +29,8 @@ const EXPECTED_TABLES = [
   "predictions",
   "predictionOutcomes",
   "modelCalibration",
+  "users",
+  "follows",
 ] as const;
 
 const factTables = ["fighters", "events", "fights", "rounds"] as const;
@@ -62,5 +64,68 @@ describe("db schema", () => {
     const names = columnNames(schema.leagues);
     expect(names).not.toContain("league_id");
     expect(names).not.toContain("data_source");
+  });
+
+  describe("user-domain tables (Story 5.3)", () => {
+    it("users.id is the auth.users id — primary key with NO default", () => {
+      const id = getTableColumns(schema.users).id;
+      expect(id.primary).toBe(true);
+      expect(id.hasDefault).toBe(false);
+    });
+
+    it("users has email (not null) and a nullable display_name", () => {
+      const cols = getTableColumns(schema.users);
+      expect(cols.email.notNull).toBe(true);
+      expect(cols.displayName.notNull).toBe(false);
+      expect(columnNames(schema.users)).toEqual(expect.arrayContaining(["email", "display_name"]));
+    });
+
+    it("follows has user_id, target_type and target_id, all not null", () => {
+      const cols = getTableColumns(schema.follows);
+      expect(columnNames(schema.follows)).toEqual(
+        expect.arrayContaining(["user_id", "target_type", "target_id"])
+      );
+      expect(cols.userId.notNull).toBe(true);
+      expect(cols.targetType.notNull).toBe(true);
+      expect(cols.targetId.notNull).toBe(true);
+    });
+
+    it("follows.target_type is the native follow_target_type enum (fighter|fight|event)", () => {
+      expect(schema.followTargetType.enumName).toBe("follow_target_type");
+      expect(schema.followTargetType.enumValues).toEqual(["fighter", "fight", "event"]);
+    });
+
+    it("follows.user_id references users.id with ON DELETE CASCADE", () => {
+      const { foreignKeys } = getTableConfig(schema.follows);
+      const fk = foreignKeys.find((f) => f.reference().columns.some((c) => c.name === "user_id"));
+      expect(fk).toBeDefined();
+      expect(fk!.onDelete).toBe("cascade");
+      expect(fk!.reference().foreignTable).toBe(schema.users);
+    });
+
+    it("follows target_id has no FK (polymorphic target)", () => {
+      const { foreignKeys } = getTableConfig(schema.follows);
+      const onTarget = foreignKeys.filter((f) =>
+        f.reference().columns.some((c) => c.name === "target_id")
+      );
+      expect(onTarget).toHaveLength(0);
+    });
+
+    it("follows has a unique (user_id, target_type, target_id) index and a (user_id, created_at) index", () => {
+      const { indexes } = getTableConfig(schema.follows);
+      const byName = Object.fromEntries(indexes.map((i) => [i.config.name, i.config]));
+      const unique = byName["idx_follows_user_id_target_type_target_id"];
+      expect(unique?.unique).toBe(true);
+      expect(unique?.columns.map((c: unknown) => (c as { name: string }).name)).toEqual([
+        "user_id",
+        "target_type",
+        "target_id",
+      ]);
+      const recent = byName["idx_follows_user_id_created_at"];
+      expect(recent?.columns.map((c: unknown) => (c as { name: string }).name)).toEqual([
+        "user_id",
+        "created_at",
+      ]);
+    });
   });
 });

@@ -44,6 +44,21 @@ TopNav "Sign out"  ──►  Server Action signOut() → auth.signOut(), revali
 - **`cacheComponents`:** anything reading cookies or `usePathname()` in the root layout must sit inside `<Suspense>`,
   otherwise every page loses its prerender. Verify with `npm run build` (pages should stay `◐`).
 
+## User data & row-level security (Story 5.3)
+
+- `public.users` (`id` = `auth.users.id`, `email`, `display_name`) is filled by the `on_auth_user_created`
+  trigger the first time someone signs in; `public.follows` holds their follows
+  (`target_type` = fighter | fight | event, polymorphic `target_id`, unique per user + target).
+- RLS limits both tables to the owning user (`(select auth.uid()) = id` / `= user_id`); `anon` has no access and
+  the service role bypasses RLS.
+- **The plain `db` Drizzle client connects as `postgres` and bypasses RLS.** For user-domain tables always go
+  through `withUserContext(userId, (tx) => …)` (`app/lib/db/with-user-context.ts`), with the id from
+  `getCurrentUserId()` (`app/lib/auth/user.ts`, verified JWT `sub`). It runs the callback in a transaction as the
+  `authenticated` role with that user's claims, so the policies apply. Still scope queries by the same user id —
+  RLS is the backstop, not the only check.
+- `follows.target_id` has no foreign key; a deleted fighter/fight/event leaves an orphan row, so readers must
+  INNER JOIN to the target table.
+
 ## Supabase Redirect URLs
 
 `/auth/callback` must be allowed in Supabase Dashboard → Authentication → URL Configuration → **Redirect URLs**,

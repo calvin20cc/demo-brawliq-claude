@@ -1,6 +1,17 @@
 import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
 
-import { auditLog, events, fighters, fights, ingestRuns, leagues, rounds } from "./schema";
+import {
+  auditLog,
+  events,
+  fighters,
+  fights,
+  followTargetType,
+  follows,
+  ingestRuns,
+  leagues,
+  rounds,
+  users,
+} from "./schema";
 
 // Inferred row types so later stories import stable shapes instead of re-deriving them.
 // `Select` = a row read from the DB; `New` = an insert payload (defaults optional).
@@ -24,3 +35,11 @@ export type NewIngestRun = InferInsertModel<typeof ingestRuns>;
 
 export type AuditLogEntry = InferSelectModel<typeof auditLog>;
 export type NewAuditLogEntry = InferInsertModel<typeof auditLog>;
+
+export type User = InferSelectModel<typeof users>;
+export type NewUser = InferInsertModel<typeof users>;
+
+export type Follow = InferSelectModel<typeof follows>;
+export type NewFollow = InferInsertModel<typeof follows>;
+
+export type FollowTargetType = (typeof followTargetType.enumValues)[number];
