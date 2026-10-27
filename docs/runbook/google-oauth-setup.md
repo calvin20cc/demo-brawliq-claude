@@ -23,8 +23,13 @@ In [Google Cloud Console](https://console.cloud.google.com/):
    - User type: External
    - App name: `BrawlIQ`
    - Support email: your email
-   - Save through the remaining default steps (scopes, test users can be left
-     default for now).
+   - Save through the remaining default steps (scopes can be left default).
+   - **Add test users:** a new External app starts in "Testing" status, and
+     Google blocks every account not listed (`Access blocked`). Under
+     **Audience → Test users** (older console: **OAuth consent screen → Test
+     users**), click **+ Add users** and add each Google account you'll sign in
+     with. Alternatively, click **Publish app** — basic sign-in scopes (email,
+     profile) don't require Google verification.
 3. **APIs & Services → Credentials → Create Credentials → OAuth client ID**:
    - Application type: **Web application**
    - Name: `BrawlIQ (Supabase Auth)`
@@ -61,6 +66,9 @@ In the [Supabase Dashboard](https://supabase.com/dashboard), for this project:
      ```
      (Story 5.2 will land on `/auth/callback` specifically — the wildcard here
      covers that path without needing to update this list again later.)
+   - **Preview deploys:** if you use Vercel (or similar) preview URLs, add their
+     pattern too (e.g. `https://*-<team>.vercel.app/**`), otherwise sign-in
+     redirects will fail on previews.
 
 ---
 
@@ -85,7 +93,7 @@ screen. If instead you see a Supabase error page, double-check:
 
 ## 4. Report back
 
-Once the verification in step 3 succeeds, let the dev agent (or whoever is
-running Story 5.1) know it's confirmed — the story cannot move past Task 2 /
-into review without this confirmation, since nothing in this repo can check it
-automatically.
+Once the verification in step 3 succeeds, confirm it to whoever is running the
+story (Story 5.1 was confirmed this way on 2026-10-27). Nothing in this repo can
+check these console settings automatically, so a human confirmation is the only
+evidence.

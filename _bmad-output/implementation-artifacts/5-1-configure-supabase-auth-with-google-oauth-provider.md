@@ -1,6 +1,6 @@
 # Story 5.1: Configure Supabase Auth with Google OAuth Provider
 
-**Status:** review
+**Status:** done
 **Epic:** 5 — User Accounts, Follows & Account Self-Service
 **Story Key:** 5-1-configure-supabase-auth-with-google-oauth-provider
 
@@ -113,6 +113,17 @@ And unit tests cover the cookie-adapter glue (the one piece of actual logic this
 
 - [x] **Task 3:** Once Calvin confirms Task 2 is complete, finalize the story: run the full regression suite (`npm test && npm run lint && npm run typecheck && npm run format:check`), update the Dev Agent Record noting Calvin's manual confirmation (with date), and only then move Status to `review`.
 
+### Review Findings
+
+- [x] [Review][Decision] **Resolved 2026-10-27: keep wildcards (dismissed, Calvin's call).** Redirect URL wildcards vs explicit `/auth/callback` — runbook step 2 allows `http://localhost:3000/**` and `https://brawliq.com/**`; Supabase recommends the narrowest paths (open-redirect surface), but Story 5.2's exact callback path isn't built yet. Options: keep wildcards (current), or switch to explicit `/auth/callback` entries now (needs re-editing if 5.2 picks another path).
+- [x] [Review][Patch] Runbook omits adding test users — External consent screens start in Testing mode and block every Google account not listed under Audience → Test users [docs/runbook/google-oauth-setup.md:26]
+- [x] [Review][Patch] Runbook has no note on preview-deploy URLs (e.g. Vercel previews) in Additional Redirect URLs [docs/runbook/google-oauth-setup.md:56]
+- [x] [Review][Patch] Runbook "Report back" section is stale now that the story is confirmed (reads as still waiting) [docs/runbook/google-oauth-setup.md:86]
+- [x] [Review][Defer] No validation of `NEXT_PUBLIC_SUPABASE_*` env vars (non-null assertions) [app/lib/auth/server.ts:7, app/lib/auth/client.ts:5] — deferred, matches spec's reference code and the official @supabase/ssr pattern
+- [x] [Review][Defer] `setAll` bare catch swallows all errors and `forEach` aborts on a mid-list throw [app/lib/auth/server.ts:15] — deferred, spec-mandated try/catch; revisit with real middleware in 5.2
+- [x] [Review][Defer] `setAll` ignores its second `headers` argument (cache-control headers must be set on the response alongside refreshed cookies; verified in installed @supabase/ssr types) [app/lib/auth/server.ts:13] — deferred to 5.2's middleware/callback, where a response object exists
+- [x] [Review][Defer] Verify the "middleware" naming against this repo's Next.js version docs before 5.2 [app/lib/auth/server.ts:20] — deferred, 5.2's scope (AGENTS.md warns of breaking changes)
+
 ---
 
 ## Dev Notes
@@ -206,3 +217,4 @@ Claude Sonnet 5 (claude-sonnet-5)
 | 2026-09-30 | Story created — scoped to code-scaffolding + manual runbook per Calvin's explicit choice (AC1-AC3 require Google Cloud Console / Supabase Dashboard access this agent cannot perform) |
 | 2026-09-30 | Task 1 complete (client helpers + tests, `@supabase/ssr`/`@supabase/supabase-js` installed with approval); Task 2's runbook written. Halted at 2b awaiting Calvin's manual confirmation — status stays `in-progress`. |
 | 2026-10-27 | Calvin confirmed manual OAuth setup (Google redirect works). Regression suite green. Status → review. |
+| 2026-10-27 | Code review: 3-layer; 1 decision (keep wildcards), 3 runbook patches applied, 4 deferred, 15 dismissed. Status → done. |
