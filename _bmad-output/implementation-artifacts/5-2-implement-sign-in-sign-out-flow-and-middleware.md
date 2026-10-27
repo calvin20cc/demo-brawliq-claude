@@ -58,7 +58,7 @@ Source: `epics.md` Story 5.2, adjusted for Next.js 16 (see Dev Notes → "Correc
   - [x] 6e. Update `TopNav.test.tsx` (it currently asserts a static "Sign in" link) + add `AuthControls` tests (signed-out, signed-in, axe a11y). Keep keyboard/focus-ring behavior from Story 1.13.
 - [x] **Task 7 — Docs & gate (AC: all)**
   - [x] 7a. Add a short "Auth flow" section to `docs/runbook/google-oauth-setup.md` or a new `docs/auth.md`: flow diagram, cookie flags, where proxy lives, the Supabase **Redirect URLs** requirement that `/auth/callback` is covered (the wildcards from 5.1 already do).
-  - [x] 7b. Write the manual browser verification checklist for Calvin (in `docs/auth.md`): sign in → lands on origin page signed in; refresh keeps session; sign out → `/` signed out; hostile `next` ignored; cookie flags visible in DevTools. **Executing it is Calvin's step — not yet done.**
+  - [x] 7b. Write the manual browser verification checklist for Calvin (in `docs/auth.md`): sign in → lands on origin page signed in; refresh keeps session; sign out → `/` signed out; hostile `next` ignored; cookie flags visible in DevTools. **Calvin executed it 2026-10-27 — passed.**
   - [x] 7c. `npm test && npm run lint && npm run typecheck && npm run format:check`, plus `npm run build` if the sandbox can reach Supabase (a prior story noted it couldn't — record honestly if skipped).
 
 ## Dev Notes
@@ -150,7 +150,7 @@ Claude Sonnet 5.5 (claude-sonnet-5-5)
 
 - Tasks 1–7 implemented. 772/772 tests (698 → 772, +74), `lint`, `typecheck`, `prettier --check` clean; `npm run build` succeeds.
 - Runtime smoke test against `next start` (curl): `/home` signed-out → 307 `/auth/signin?next=%2Fhome`; `/auth/signin?next=…` → 307 to Supabase `authorize?provider=google&redirect_to=…/auth/callback?next=…` with PKCE verifier cookies carrying `Secure; HttpOnly; SameSite=lax`; `/auth/callback` without a code → 307 `/?auth_error=1`; `/` → 200 and renders "Sign in".
-- **NOT verified (needs Calvin, real browser + Google account):** the full consent round-trip, session persistence after refresh, sign-out, and the toast. Checklist is in `docs/auth.md`. AC1–AC9 are covered by unit tests + the smoke test; the end-to-end browser pass should be confirmed before marking done.
+- **Browser verification:** Calvin ran the `docs/auth.md` checklist on 2026-10-27 and confirmed it works end-to-end (Google round-trip, session, sign-out). Found + fixed one issue: `next/link` prefetched `/auth/signin` and failed with an RSC fetch error → `SignInLink` now uses a plain `<a>` (`182f284`). Observed: any Google account can sign in (consent screen is published) — intended for a public app; no allowlist.
 - **Deviations from epic AC (documented in story Dev Notes):** `proxy.ts` not `middleware.ts`; `DEFAULT_POST_SIGNIN_PATH = "/"` until `/home` exists (5.5); `SameSite=Lax` not Strict.
 - Closes 5.1's deferred items: `setAll` `headers` arg (applied in `updateSession`), middleware naming (`proxy.ts`). Still deferred: env-var validation, swallow-all catch in `server.ts`'s `setAll` (fine for Server Components; the proxy's own `setAll` does not swallow).
 - Left for later: `/home` and `/account/*` pages don't exist, so the protected-route guard is only exercised by tests/curl (`/home` redirects signed-out users to sign-in; signed-in users would get a 404 until 5.5).
@@ -179,4 +179,5 @@ Claude Sonnet 5.5 (claude-sonnet-5-5)
 | Date | Change |
 | ---- | ------ |
 | 2026-10-27 | Story created (ready-for-dev) |
+| 2026-10-27 | Calvin's browser verification passed; Sign in link switched to plain `<a>` (182f284). |
 | 2026-10-27 | Implemented sign-in/out flow, session proxy, TopNav auth state; 772 tests, build + curl smoke test green. Status → review. Browser end-to-end verification pending (Calvin). |
