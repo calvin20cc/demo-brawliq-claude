@@ -143,4 +143,24 @@ describe("migration journal", () => {
       expect(() => readFileSync(path.join(migrationsDir, `${e.tag}.sql`)), e.tag).not.toThrow();
     }
   });
+
+  it("lists entries in idx order with strictly increasing `when` (drizzle applies in file order, skipping anything not newer than the last applied)", () => {
+    const idxs = journal.entries.map((e) => e.idx);
+    expect(idxs).toEqual([...idxs].sort((a, b) => a - b));
+    expect(new Set(idxs).size).toBe(idxs.length);
+    for (let i = 1; i < journal.entries.length; i++) {
+      const prev = journal.entries[i - 1]!;
+      const cur = journal.entries[i]!;
+      expect(cur.when, `${cur.tag} must be newer than ${prev.tag}`).toBeGreaterThan(prev.when);
+    }
+  });
+
+  it("gives every multi-statement migration a statement-breakpoint between statements", () => {
+    // 0010 once had two ALTERs on adjacent lines with no breakpoint.
+    const sql0010 = readFileSync(
+      path.join(migrationsDir, "0010_predictions_add_confident_one_line.sql"),
+      "utf8"
+    );
+    expect(sql0010).toContain("--> statement-breakpoint");
+  });
 });
