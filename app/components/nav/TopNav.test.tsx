@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => "/",
 }));
 
 vi.mock("next/link", () => ({
@@ -102,8 +103,14 @@ describe("TopNav", () => {
     });
   });
 
-  describe("sign-in stub", () => {
-    it("renders Sign in link pointing to /auth/signin", () => {
+  describe("auth slot", () => {
+    it("renders the provided authSlot in place of the default Sign in link", () => {
+      render(<TopNav authSlot={<button type="button">Sign out</button>} />);
+      expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /sign in/i })).not.toBeInTheDocument();
+    });
+
+    it("renders Sign in link pointing to /auth/signin by default", () => {
       render(<TopNav />);
       const signIn = screen.getByRole("link", { name: /sign in/i });
       expect(signIn).toBeInTheDocument();

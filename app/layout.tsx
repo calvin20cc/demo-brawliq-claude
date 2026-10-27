@@ -1,9 +1,13 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { Geist, Geist_Mono, Newsreader } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "sonner";
 import { ThemeProvider } from "@/app/components/theme/ThemeProvider";
 import { TopNav } from "@/app/components/nav/TopNav";
+import { AuthControls } from "@/app/components/nav/AuthControls";
+import { AuthControlsFallback } from "@/app/components/nav/SignInLink";
+import { AuthErrorToast } from "@/app/components/nav/AuthErrorToast";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -44,7 +48,16 @@ export default function RootLayout({
     >
       <body className="bg-bg text-text font-sans min-h-full flex flex-col">
         <ThemeProvider>
-          <TopNav />
+          <TopNav
+            authSlot={
+              <Suspense fallback={<AuthControlsFallback />}>
+                <AuthControls />
+              </Suspense>
+            }
+          />
+          <Suspense fallback={null}>
+            <AuthErrorToast />
+          </Suspense>
           <Toaster position="bottom-center" theme="dark" />
           <div className="flex-1 flex flex-col">{children}</div>
         </ThemeProvider>

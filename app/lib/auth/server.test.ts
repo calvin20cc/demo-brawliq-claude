@@ -21,6 +21,7 @@ vi.mock("@supabase/ssr", () => ({
 import { createClient } from "./server";
 
 interface CookieAdapterOptions {
+  cookieOptions?: Record<string, unknown>;
   cookies: {
     getAll(): Array<{ name: string; value: string }>;
     setAll(cookiesToSet: Array<{ name: string; value: string; options: object }>): void;
@@ -52,6 +53,13 @@ describe("createClient (server)", () => {
       "sb_publishable_test",
       expect.objectContaining({ cookies: expect.any(Object) })
     );
+  });
+
+  it("passes HttpOnly / SameSite=Lax / path=/ session cookie options (NFR-S3)", async () => {
+    await createClient();
+    expect(getCookieAdapterOptions()).toMatchObject({
+      cookieOptions: { httpOnly: true, sameSite: "lax", path: "/" },
+    });
   });
 
   it("cookies.getAll() delegates to the Next.js cookie store", async () => {

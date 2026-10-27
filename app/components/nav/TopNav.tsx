@@ -1,11 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Search } from "lucide-react";
 import { SearchCommandMenu } from "@/app/components/nav/SearchCommandMenu";
+import { SignInLink } from "@/app/components/nav/SignInLink";
 
-export function TopNav() {
+interface TopNavProps {
+  // Auth-state control, rendered server-side (it reads cookies) and passed in as a slot so this
+  // client component never touches them. Defaults to the signed-out "Sign in" link.
+  authSlot?: ReactNode;
+}
+
+export function TopNav({ authSlot }: TopNavProps = {}) {
   const [searchOpen, setSearchOpen] = useState(false);
 
   return (
@@ -42,7 +49,7 @@ export function TopNav() {
             </button>
           </div>
 
-          {/* Right: mobile icon + sign-in */}
+          {/* Right: mobile search icon + auth state (Sign in / Sign out) */}
           <div className="flex items-center justify-end gap-2">
             <button
               type="button"
@@ -56,12 +63,7 @@ export function TopNav() {
               <Search className="h-5 w-5" aria-hidden="true" />
             </button>
 
-            <Link
-              href="/auth/signin"
-              className="rounded-md border border-border px-3 py-1.5 text-body-sm text-text transition-colors hover:border-brand-gold hover:text-brand-gold"
-            >
-              Sign in
-            </Link>
+            {authSlot ?? <SignInLink />}
           </div>
         </nav>
       </header>

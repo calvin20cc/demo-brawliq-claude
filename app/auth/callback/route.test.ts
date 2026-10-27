@@ -1,0 +1,68 @@
+// @vitest-environment node
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { mockExchange } = vi.hoisted(() => ({ mockExchange: vi.fn() }));
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/app/lib/auth/server", () => ({
+  createClient: vi.fn(async () => ({ auth: { exchangeCodeForSession: mockExchange } })),
+}));
+
+import { GET } from "./route";
+
+function call(query: string) {
+  return GET(new NextRequest(`http://localhost:3000/auth/callback${query}`));
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  delete process.env.NEXT_PUBLIC_SITE_URL;
+  mockExchange.mockResolvedValue({ data: {}, error: null });
+});
+
+describe("GET /auth/callback", () => {
+  it("exchanges the code and redirects to the validated next path", async () => {
+    const res = await call("?code=abc&next=/ufc/fighter/jon-jones");
+    expect(mockExchange).toHaveBeenCalledWith("abc");
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("http://localhost:3000/ufc/fighter/jon-jones");
+  });
+
+  it("falls back to the default path when next is missing", async () => {
+    const res = await call("?code=abc");
+    expect(res.headers.get("location")).toBe("http://localhost:3000/");
+  });
+
+  it.each(["//evil.com", "https://evil.com", "/%2F%2Fevil.com", "javascript:alert(1)"])(
+    "never redirects off-origin for hostile next=%s",
+    async (hostile) => {
+      const res = await call(`?code=abc&next=${encodeURIComponent(hostile)}`);
+      expect(res.headers.get("location")).toBe("http://localhost:3000/");
+    }
+  );
+
+  it("redirects to /?auth_error=1 when code is missing", async () => {
+    const res = await call("?next=/home");
+    expect(mockExchange).not.toHaveBeenCalled();
+    expect(res.headers.get("location")).toBe("http://localhost:3000/?auth_error=1");
+  });
+
+  it("redirects to /?auth_error=1 when the provider returned an error (user cancelled)", async () => {
+    const res = await call("?error=access_denied&code=abc");
+    expect(mockExchange).not.toHaveBeenCalled();
+    expect(res.headers.get("location")).toBe("http://localhost:3000/?auth_error=1");
+  });
+
+  it("redirects to /?auth_error=1 when the code exchange fails", async () => {
+    mockExchange.mockResolvedValue({ data: {}, error: new Error("bad verifier") });
+    const res = await call("?code=abc&next=/home");
+    expect(res.headers.get("location")).toBe("http://localhost:3000/?auth_error=1");
+  });
+
+  it("uses NEXT_PUBLIC_SITE_URL as the redirect origin when set", async () => {
+    process.env.NEXT_PUBLIC_SITE_URL = "https://brawliq.com";
+    const res = await call("?code=abc&next=/home");
+    expect(res.headers.get("location")).toBe("https://brawliq.com/home");
+  });
+});

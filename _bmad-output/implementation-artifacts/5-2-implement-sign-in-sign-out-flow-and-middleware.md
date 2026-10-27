@@ -1,6 +1,6 @@
 # Story 5.2: Implement Sign-In/Sign-Out Flow and Middleware
 
-Status: ready-for-dev
+Status: review
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -30,36 +30,36 @@ Source: `epics.md` Story 5.2, adjusted for Next.js 16 (see Dev Notes → "Correc
 
 ## Tasks / Subtasks
 
-- [ ] **Task 1 — `proxy.ts` + session-refresh helper (AC: 4, 5)**
-  - [ ] 1a. Create `app/lib/auth/proxy.ts` exporting `updateSession(request)`: builds a `createServerClient` bound to `request`/`response` cookies, calls `getClaims()` (or `getUser()`), returns `{ response, user }`. Implement `setAll(cookiesToSet, headers)` per the installed `@supabase/ssr@0.12.7` types: set cookies on the request, rebuild `NextResponse.next({ request })`, set cookies **and every entry of `headers`** on the response. (Closes deferred item "setAll ignores headers" from the 5.1 review.)
-  - [ ] 1b. Create root `proxy.ts` (**not** `middleware.ts`) exporting `proxy(request)` + `config.matcher` excluding `_next/static`, `_next/image`, `favicon.ico`, static assets, and `/api/*` (webhook/ingest/revalidate routes must not pay session-refresh latency or be redirected).
-  - [ ] 1c. Add the protected-path guard: `PROTECTED_PREFIXES = ["/home", "/account"]` in `app/lib/auth/paths.ts`; unauthenticated → redirect `/auth/signin?next=<encoded path+search>`. (`/admin/*` gating is Story 6.1 — do not add.)
-  - [ ] 1d. Tests: `app/lib/auth/proxy.test.ts` — refreshed cookies land on request+response, `headers` applied, protected vs public path behavior, unauthenticated redirect target. Mock `@supabase/ssr`.
-- [ ] **Task 2 — Safe `next` helper (AC: 6)**
-  - [ ] 2a. `app/lib/auth/paths.ts`: `DEFAULT_POST_SIGNIN_PATH`, `PROTECTED_PREFIXES`, `isProtectedPath()`, `safeNextPath(raw, fallback)`.
-  - [ ] 2b. Tests with hostile inputs: `//evil.com`, `/\evil.com`, `https://evil.com`, `javascript:alert(1)`, `/%2F%2Fevil.com`, empty/undefined, over-long, valid `/fighter/x?y=1`.
-- [ ] **Task 3 — Sign-in route (AC: 1, 6)**
-  - [ ] 3a. `app/auth/signin/route.ts` (GET): `createClient()` (server helper from 5.1) → `signInWithOAuth({ provider: "google", options: { redirectTo: <origin>/auth/callback?next=<safeNext> } })` → redirect to the returned `data.url`. Origin from `NEXT_PUBLIC_SITE_URL` (already in `.env.example`), falling back to the request origin in dev.
-  - [ ] 3b. On `error`/missing `data.url`, redirect `/?auth_error=1`.
-  - [ ] 3c. Tests (mock supabase + `next/navigation` redirect): redirectTo shape, `next` sanitized, error path.
-- [ ] **Task 4 — Callback route (AC: 2, 3, 6, 9)**
-  - [ ] 4a. `app/auth/callback/route.ts` (GET): read `code` + `next`; if `error`/no `code` → `/?auth_error=1`; else `exchangeCodeForSession(code)`; on failure → `/?auth_error=1`; on success redirect to `safeNextPath(next)`.
-  - [ ] 4b. Cookie options: pass `cookieOptions: { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/" }` through the server client factory (extend `app/lib/auth/server.ts` — see Task 6). The PKCE `code-verifier` cookie must remain readable at callback (Lax is required for this — see Open Question 1).
-  - [ ] 4c. Tests: success, missing code, exchange failure, hostile `next`.
-  - [ ] 4d. Do **not** create the `users` row here — that is Story 5.3 (its AC says "by a Supabase Auth trigger or a Server Action in the callback"; leave a clearly marked extension point only if trivial, otherwise nothing).
-- [ ] **Task 5 — Sign-out Server Action (AC: 7)**
-  - [ ] 5a. `app/actions/auth.ts` (`"use server"`): `signOut()` → `createClient()` → `auth.signOut()` → `revalidatePath("/", "layout")` → `redirect("/")`. Create `app/actions/` (does not exist yet; architecture's canonical location).
-  - [ ] 5b. Tests: calls signOut, revalidates, redirects `/`; signOut error still redirects (fail-safe) and logs.
-- [ ] **Task 6 — TopNav auth state (AC: 1, 7, 8, 10)**
-  - [ ] 6a. Create async server component `app/components/nav/AuthControls.tsx` (reads user via the server client `getUser()`), rendering either the Sign-in link or the account menu/"Sign out" `<form action={signOut}>`.
-  - [ ] 6b. Wire it into `TopNav` as a **slot**: `TopNav` is a `"use client"` component, so `RootLayout` renders `<TopNav authSlot={<Suspense fallback={<SignInLink/>}><AuthControls/></Suspense>} />`. Do not call `cookies()` in a client component or at the top of the layout outside Suspense (see cacheComponents note).
-  - [ ] 6c. The Sign-in link href must carry the current path: `/auth/signin?next=<usePathname()+search>`; keep the existing `href="/auth/signin"` fallback in the Suspense fallback.
-  - [ ] 6d. Toast for `?auth_error=1` using the existing `sonner` `<Toaster/>` (small client component reading `useSearchParams` inside Suspense; clear the param after showing).
-  - [ ] 6e. Update `TopNav.test.tsx` (it currently asserts a static "Sign in" link) + add `AuthControls` tests (signed-out, signed-in, axe a11y). Keep keyboard/focus-ring behavior from Story 1.13.
-- [ ] **Task 7 — Docs & gate (AC: all)**
-  - [ ] 7a. Add a short "Auth flow" section to `docs/runbook/google-oauth-setup.md` or a new `docs/auth.md`: flow diagram, cookie flags, where proxy lives, the Supabase **Redirect URLs** requirement that `/auth/callback` is covered (the wildcards from 5.1 already do).
-  - [ ] 7b. Manual verification checklist for Calvin (browser): sign in → lands on origin page signed in; refresh keeps session; sign out → `/` signed out; hostile `next` ignored; cookie flags visible in DevTools.
-  - [ ] 7c. `npm test && npm run lint && npm run typecheck && npm run format:check`, plus `npm run build` if the sandbox can reach Supabase (a prior story noted it couldn't — record honestly if skipped).
+- [x] **Task 1 — `proxy.ts` + session-refresh helper (AC: 4, 5)**
+  - [x] 1a. Create `app/lib/auth/proxy.ts` exporting `updateSession(request)`: builds a `createServerClient` bound to `request`/`response` cookies, calls `getClaims()` (or `getUser()`), returns `{ response, user }`. Implement `setAll(cookiesToSet, headers)` per the installed `@supabase/ssr@0.12.7` types: set cookies on the request, rebuild `NextResponse.next({ request })`, set cookies **and every entry of `headers`** on the response. (Closes deferred item "setAll ignores headers" from the 5.1 review.)
+  - [x] 1b. Create root `proxy.ts` (**not** `middleware.ts`) exporting `proxy(request)` + `config.matcher` excluding `_next/static`, `_next/image`, `favicon.ico`, static assets, and `/api/*` (webhook/ingest/revalidate routes must not pay session-refresh latency or be redirected).
+  - [x] 1c. Add the protected-path guard: `PROTECTED_PREFIXES = ["/home", "/account"]` in `app/lib/auth/paths.ts`; unauthenticated → redirect `/auth/signin?next=<encoded path+search>`. (`/admin/*` gating is Story 6.1 — do not add.)
+  - [x] 1d. Tests: `app/lib/auth/proxy.test.ts` — refreshed cookies land on request+response, `headers` applied, protected vs public path behavior, unauthenticated redirect target. Mock `@supabase/ssr`.
+- [x] **Task 2 — Safe `next` helper (AC: 6)**
+  - [x] 2a. `app/lib/auth/paths.ts`: `DEFAULT_POST_SIGNIN_PATH`, `PROTECTED_PREFIXES`, `isProtectedPath()`, `safeNextPath(raw, fallback)`.
+  - [x] 2b. Tests with hostile inputs: `//evil.com`, `/\evil.com`, `https://evil.com`, `javascript:alert(1)`, `/%2F%2Fevil.com`, empty/undefined, over-long, valid `/fighter/x?y=1`.
+- [x] **Task 3 — Sign-in route (AC: 1, 6)**
+  - [x] 3a. `app/auth/signin/route.ts` (GET): `createClient()` (server helper from 5.1) → `signInWithOAuth({ provider: "google", options: { redirectTo: <origin>/auth/callback?next=<safeNext> } })` → redirect to the returned `data.url`. Origin from `NEXT_PUBLIC_SITE_URL` (already in `.env.example`), falling back to the request origin in dev.
+  - [x] 3b. On `error`/missing `data.url`, redirect `/?auth_error=1`.
+  - [x] 3c. Tests (mock supabase + `next/navigation` redirect): redirectTo shape, `next` sanitized, error path.
+- [x] **Task 4 — Callback route (AC: 2, 3, 6, 9)**
+  - [x] 4a. `app/auth/callback/route.ts` (GET): read `code` + `next`; if `error`/no `code` → `/?auth_error=1`; else `exchangeCodeForSession(code)`; on failure → `/?auth_error=1`; on success redirect to `safeNextPath(next)`.
+  - [x] 4b. Cookie options: pass `cookieOptions: { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/" }` through the server client factory (extend `app/lib/auth/server.ts` — see Task 6). The PKCE `code-verifier` cookie must remain readable at callback (Lax is required for this — see Open Question 1).
+  - [x] 4c. Tests: success, missing code, exchange failure, hostile `next`.
+  - [x] 4d. Do **not** create the `users` row here — that is Story 5.3 (its AC says "by a Supabase Auth trigger or a Server Action in the callback"; leave a clearly marked extension point only if trivial, otherwise nothing).
+- [x] **Task 5 — Sign-out Server Action (AC: 7)**
+  - [x] 5a. `app/actions/auth.ts` (`"use server"`): `signOut()` → `createClient()` → `auth.signOut()` → `revalidatePath("/", "layout")` → `redirect("/")`. Create `app/actions/` (does not exist yet; architecture's canonical location).
+  - [x] 5b. Tests: calls signOut, revalidates, redirects `/`; signOut error still redirects (fail-safe) and logs.
+- [x] **Task 6 — TopNav auth state (AC: 1, 7, 8, 10)**
+  - [x] 6a. Create async server component `app/components/nav/AuthControls.tsx` (reads user via the server client `getUser()`), rendering either the Sign-in link or the account menu/"Sign out" `<form action={signOut}>`.
+  - [x] 6b. Wire it into `TopNav` as a **slot**: `TopNav` is a `"use client"` component, so `RootLayout` renders `<TopNav authSlot={<Suspense fallback={<SignInLink/>}><AuthControls/></Suspense>} />`. Do not call `cookies()` in a client component or at the top of the layout outside Suspense (see cacheComponents note).
+  - [x] 6c. The Sign-in link href must carry the current path: `/auth/signin?next=<usePathname()+search>`; keep the existing `href="/auth/signin"` fallback in the Suspense fallback.
+  - [x] 6d. Toast for `?auth_error=1` using the existing `sonner` `<Toaster/>` (small client component reading `useSearchParams` inside Suspense; clear the param after showing).
+  - [x] 6e. Update `TopNav.test.tsx` (it currently asserts a static "Sign in" link) + add `AuthControls` tests (signed-out, signed-in, axe a11y). Keep keyboard/focus-ring behavior from Story 1.13.
+- [x] **Task 7 — Docs & gate (AC: all)**
+  - [x] 7a. Add a short "Auth flow" section to `docs/runbook/google-oauth-setup.md` or a new `docs/auth.md`: flow diagram, cookie flags, where proxy lives, the Supabase **Redirect URLs** requirement that `/auth/callback` is covered (the wildcards from 5.1 already do).
+  - [x] 7b. Write the manual browser verification checklist for Calvin (in `docs/auth.md`): sign in → lands on origin page signed in; refresh keeps session; sign out → `/` signed out; hostile `next` ignored; cookie flags visible in DevTools. **Executing it is Calvin's step — not yet done.**
+  - [x] 7c. `npm test && npm run lint && npm run typecheck && npm run format:check`, plus `npm run build` if the sandbox can reach Supabase (a prior story noted it couldn't — record honestly if skipped).
 
 ## Dev Notes
 
@@ -132,8 +132,51 @@ New: `proxy.ts`, `app/auth/signin/route.ts`, `app/auth/callback/route.ts`, `app/
 
 ### Agent Model Used
 
+Claude Sonnet 5.5 (claude-sonnet-5-5)
+
+### Implementation Plan
+
+- Followed the story's Open-Question defaults agreed with Calvin: `HttpOnly; Secure (prod); SameSite=Lax` cookies, server-only auth state, sign-in as a GET Route Handler.
+- Order: paths helper (Task 2) → proxy + `updateSession` (Task 1) → signin/callback routes (Tasks 3–4) → sign-out action (Task 5) → TopNav slot (Task 6) → docs + gate (Task 7).
+- `proxy.ts` (Next 16 rename of `middleware.ts`), verified against `node_modules/next/dist/docs`.
+
 ### Debug Log References
+
+- Bash heredocs collapse `\` — a backslash test fixture and a regex were silently mangled; fixed by replacing the regex with a `hasBackslashOrControlChar()` char-code helper and editing the fixture via the Edit tool.
+- `useSearchParams()` in the root layout logged `BAILOUT_TO_CLIENT_SIDE_RENDERING` during `next build` (noisy, and it de-optimises prerender). Replaced with a `window.location.search` read inside an effect.
+- `usePathname()` in a client component in the root layout broke dynamic-route prerender ("Uncached data was accessed outside of <Suspense>", `/[league]/event/[slug]`). Fixed by wrapping `AuthErrorToast` in `<Suspense fallback={null}>`; `SignInLink`/`AuthControls` already sit inside the auth-slot Suspense. Final `next build`: 0 errors, every page still `◐` Partial Prerender, `ƒ Proxy (Middleware)` recognised.
 
 ### Completion Notes List
 
+- Tasks 1–7 implemented. 772/772 tests (698 → 772, +74), `lint`, `typecheck`, `prettier --check` clean; `npm run build` succeeds.
+- Runtime smoke test against `next start` (curl): `/home` signed-out → 307 `/auth/signin?next=%2Fhome`; `/auth/signin?next=…` → 307 to Supabase `authorize?provider=google&redirect_to=…/auth/callback?next=…` with PKCE verifier cookies carrying `Secure; HttpOnly; SameSite=lax`; `/auth/callback` without a code → 307 `/?auth_error=1`; `/` → 200 and renders "Sign in".
+- **NOT verified (needs Calvin, real browser + Google account):** the full consent round-trip, session persistence after refresh, sign-out, and the toast. Checklist is in `docs/auth.md`. AC1–AC9 are covered by unit tests + the smoke test; the end-to-end browser pass should be confirmed before marking done.
+- **Deviations from epic AC (documented in story Dev Notes):** `proxy.ts` not `middleware.ts`; `DEFAULT_POST_SIGNIN_PATH = "/"` until `/home` exists (5.5); `SameSite=Lax` not Strict.
+- Closes 5.1's deferred items: `setAll` `headers` arg (applied in `updateSession`), middleware naming (`proxy.ts`). Still deferred: env-var validation, swallow-all catch in `server.ts`'s `setAll` (fine for Server Components; the proxy's own `setAll` does not swallow).
+- Left for later: `/home` and `/account/*` pages don't exist, so the protected-route guard is only exercised by tests/curl (`/home` redirects signed-out users to sign-in; signed-in users would get a 404 until 5.5).
+- `Secure` cookies are issued whenever `NODE_ENV=production` (including `next start` on `http://localhost`); Chrome/Firefox accept this on localhost, Safari may not — use `next dev` for local sign-in testing.
+
 ### File List
+
+- `proxy.ts` (new)
+- `app/lib/auth/proxy.ts`, `proxy.test.ts` (new)
+- `app/lib/auth/paths.ts`, `paths.test.ts` (new)
+- `app/lib/auth/cookieOptions.ts` (new)
+- `app/lib/auth/server.ts`, `server.test.ts` (modified — cookie options + test)
+- `app/auth/signin/route.ts`, `route.test.ts` (new)
+- `app/auth/callback/route.ts`, `route.test.ts` (new)
+- `app/actions/auth.ts`, `auth.test.ts` (new)
+- `app/components/nav/AuthControls.tsx`, `AuthControls.test.tsx` (new)
+- `app/components/nav/SignInLink.tsx`, `SignInLink.test.tsx` (new)
+- `app/components/nav/AuthErrorToast.tsx`, `AuthErrorToast.test.tsx` (new)
+- `app/components/nav/TopNav.tsx`, `TopNav.test.tsx` (modified — `authSlot` prop)
+- `app/layout.tsx` (modified — auth slot + error toast in Suspense)
+- `docs/auth.md` (new)
+- `_bmad-output/implementation-artifacts/5-2-implement-sign-in-sign-out-flow-and-middleware.md`, `sprint-status.yaml` (status tracking)
+
+## Change Log
+
+| Date | Change |
+| ---- | ------ |
+| 2026-10-27 | Story created (ready-for-dev) |
+| 2026-10-27 | Implemented sign-in/out flow, session proxy, TopNav auth state; 772 tests, build + curl smoke test green. Status → review. Browser end-to-end verification pending (Calvin). |
