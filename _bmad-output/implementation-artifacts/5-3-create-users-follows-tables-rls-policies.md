@@ -1,6 +1,6 @@
 # Story 5.3: Create Users, Follows Tables + RLS Policies
 
-Status: in-progress
+Status: review
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -55,15 +55,15 @@ Source: `epics.md` Story 5.3, made precise against this repo's actual DB tooling
   - [x] 3b. `userId` must come from a **verified** source — add `getCurrentUserId()` in `app/lib/auth/server.ts` (or `user.ts`) returning `claims.sub` from `supabase.auth.getClaims()` (never from `getSession()`), `null` when signed out; the helper and Server Actions (5.4) combine the two. Validate `userId` is a UUID before use.
   - [x] 3c. Unit tests (mock `@/app/lib/db/client`): sets claims + role inside the transaction, passes the tx to `fn`, rethrows errors (transaction rolls back), rejects a non-UUID `userId`.
   - [x] 3d. Short doc comment + a section in `docs/auth.md`: "Use `withUserContext` for user-domain tables; the plain `db` client connects as `postgres` and **bypasses RLS**."
-- [ ] **Task 4 — Apply & verify live (AC: 8)** — **HALT for Calvin's explicit approval before touching the live database**
-  - [ ] 4a. Ask Calvin to confirm applying `0011` to the live Supabase project (`npm run db:migrate`, uses `DIRECT_URL`). Remember the connection-pool lesson from 5.2 (see Dev Notes): don't run builds/dev servers in parallel with migrate.
-  - [ ] 4b. After apply, verify with SQL (via `DIRECT_URL` psql/postgres.js script in the scratchpad, not committed): tables/enum/policies exist (`pg_policies`), RLS flag set (`pg_class.relrowsecurity`), backfill produced one `users` row per `auth.users` row.
-  - [ ] 4c. RLS behavioral check in a rolled-back transaction: create two synthetic `auth.users` rows (the trigger should create `public.users` rows), then `set local role authenticated` + `set_config('request.jwt.claims', …sub = A…)`: A sees only A's follows, A cannot insert a follow with `user_id = B`, A cannot update a row to `user_id = B`, A cannot read B's `users` row, and `anon` sees nothing. `ROLLBACK` at the end so no test data remains.
-  - [ ] 4d. Sign in through the real app (Story 5.2 flow) with a fresh Google account if possible, or confirm via SQL that your existing account has a `public.users` row.
-- [ ] **Task 5 — Gate (AC: 9)**
-  - [ ] 5a. `npm test && npm run lint && npm run typecheck && npm run format:check` (format: only the project's files — `.venv`/`.pytest_cache` warnings are pre-existing).
-  - [ ] 5b. Do **not** run repeated `npm run build`s: the sitemap's page-data collection opens DB connections and exhausted the Supabase pool during 5.2 (`53300`). One build at the end is fine if the pool is healthy; record honestly if skipped.
-  - [ ] 5c. Update the Dev Agent Record, File List, Change Log; status → `review`.
+- [x] **Task 4 — Apply & verify live (AC: 8)** — **HALT for Calvin's explicit approval before touching the live database**
+  - [x] 4a. Ask Calvin to confirm applying `0011` to the live Supabase project (`npm run db:migrate`, uses `DIRECT_URL`). Remember the connection-pool lesson from 5.2 (see Dev Notes): don't run builds/dev servers in parallel with migrate.
+  - [x] 4b. After apply, verify with SQL (via `DIRECT_URL` psql/postgres.js script in the scratchpad, not committed): tables/enum/policies exist (`pg_policies`), RLS flag set (`pg_class.relrowsecurity`), backfill produced one `users` row per `auth.users` row.
+  - [x] 4c. RLS behavioral check in a rolled-back transaction: create two synthetic `auth.users` rows (the trigger should create `public.users` rows), then `set local role authenticated` + `set_config('request.jwt.claims', …sub = A…)`: A sees only A's follows, A cannot insert a follow with `user_id = B`, A cannot update a row to `user_id = B`, A cannot read B's `users` row, and `anon` sees nothing. `ROLLBACK` at the end so no test data remains.
+  - [x] 4d. Sign in through the real app (Story 5.2 flow) with a fresh Google account if possible, or confirm via SQL that your existing account has a `public.users` row.
+- [x] **Task 5 — Gate (AC: 9)**
+  - [x] 5a. `npm test && npm run lint && npm run typecheck && npm run format:check` (format: only the project's files — `.venv`/`.pytest_cache` warnings are pre-existing).
+  - [x] 5b. Do **not** run repeated `npm run build`s: the sitemap's page-data collection opens DB connections and exhausted the Supabase pool during 5.2 (`53300`). One build at the end is fine if the pool is healthy; record honestly if skipped.
+  - [x] 5c. Update the Dev Agent Record, File List, Change Log; status → `review`.
 
 ## Dev Notes
 
@@ -124,8 +124,34 @@ New: `supabase/migrations/0011_users_follows_rls.sql`, `app/lib/db/with-user-con
 
 ### Agent Model Used
 
+Claude Sonnet 5.5 (claude-sonnet-5-5)
+
 ### Debug Log References
+
+- Live apply: `npm run db:migrate` → "migrations applied successfully" (2026-11-20, with Calvin's explicit approval). Only expected NOTICEs (drizzle schema/table already exist).
+- Live verification via uncommitted scratchpad script (`DIRECT_URL`):
+  - `pg_class.relrowsecurity` true for `users` and `follows`; 6 policies present (`follows_{select,insert,update,delete}_own`, `users_{select,update}_own`), all `authenticated`; enum `follow_target_type` = fighter/fight/event; trigger `on_auth_user_created` on `auth.users`.
+  - Backfill: 2 `auth.users` → 2 `public.users`, 0 missing (covers Calvin's existing account, AC3/4d).
+  - RLS behaviour in a rolled-back transaction with two synthetic users: trigger created both `users` rows; A sees only A's follows and users row; A inserting a follow as B → RLS violation; A reassigning a follow to B → RLS violation; A updating/deleting B's rows → 0 rows affected; A inserting a `users` row → RLS violation; `anon` sees 0 rows in both tables. Rolled back; 0 synthetic users remain.
+- Gate: 883/883 tests (62 files), lint and typecheck clean. `format:check` warnings are all under `packages/ml-service/.venv` (pre-existing); none in project files.
 
 ### Completion Notes List
 
+- All 9 ACs met. Migration 0011 hand-authored (no `db:generate`), journal `when` > all prior entries, `withUserContext()` + `getCurrentUserId()` added, `docs/auth.md` documents that the plain `db` client bypasses RLS.
+- `next build` was NOT run (avoids exhausting Supabase connection slots, per 5.2 lesson); not re-verified for this story.
+- 4d verified via SQL only (existing account has a `public.users` row); a fresh Google sign-in through the browser was not exercised.
+
 ### File List
+
+- supabase/migrations/0011_users_follows_rls.sql (new)
+- supabase/migrations/meta/_journal.json (modified; also reordered 0007–0010 in d4e9a83)
+- app/lib/db/schema.ts, app/lib/db/schema.test.ts, app/lib/db/types.ts (modified)
+- app/lib/db/migrations.test.ts (new)
+- app/lib/db/with-user-context.ts (+ .test.ts) (new)
+- app/lib/auth/user.ts (+ .test.ts) (new)
+- app/lib/utils/isUuid.ts (+ .test.ts) (new)
+- docs/auth.md (modified)
+
+### Change Log
+
+- 2026-11-20: Applied migration 0011 to live Supabase, verified RLS live; story → review.
