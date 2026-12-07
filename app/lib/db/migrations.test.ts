@@ -89,13 +89,23 @@ describe("0011_users_follows_rls.sql", () => {
   });
 
   it("never opens these tables to anon or to everyone", () => {
-    expect(code).not.toMatch(/TO anon/);
-    expect(code).not.toMatch(/\bTO\s+public\b/i);
-    expect(code).not.toMatch(/USING \(true\)/i);
+    expect(code).not.toMatch(/\bTO\b[^;]*\banon\b/i); // incl. `TO anon, authenticated`
+    expect(code).not.toMatch(/\bTO\b[^;]*\bpublic\b/i);
+    expect(code).not.toMatch(/USING \(\s*true\s*\)/i);
+    expect(code).not.toMatch(/(USING|WITH CHECK) \(\s*1\s*=\s*1\s*\)/i);
   });
 
-  it("defines no INSERT policy on users and no DELETE policy on users", () => {
-    expect(code).not.toMatch(/CREATE POLICY "[^"]+" ON "users"\s+FOR (INSERT|DELETE)/);
+  it("gives every policy an explicit `TO authenticated` (a missing TO clause defaults to PUBLIC)", () => {
+    const policies = code.match(/CREATE POLICY [\s\S]*?;/g) ?? [];
+    expect(policies).toHaveLength(6);
+    for (const policy of policies) {
+      expect(policy).toMatch(/\bTO authenticated\b/);
+      expect(policy).not.toMatch(/FOR ALL/i);
+    }
+  });
+
+  it("defines no INSERT, DELETE or ALL policy on users", () => {
+    expect(code).not.toMatch(/CREATE POLICY "[^"]+" ON "users"\s+FOR (INSERT|DELETE|ALL)/i);
   });
 
   it("creates handle_new_user as a hardened SECURITY DEFINER that cannot block sign-up", () => {

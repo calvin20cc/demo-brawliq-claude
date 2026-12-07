@@ -49,15 +49,44 @@ TopNav "Sign out"  ──►  Server Action signOut() → auth.signOut(), revali
 - `public.users` (`id` = `auth.users.id`, `email`, `display_name`) is filled by the `on_auth_user_created`
   trigger the first time someone signs in; `public.follows` holds their follows
   (`target_type` = fighter | fight | event, polymorphic `target_id`, unique per user + target).
-- RLS limits both tables to the owning user (`(select auth.uid()) = id` / `= user_id`); `anon` has no access and
-  the service role bypasses RLS.
+- RLS limits both tables to the owning user (`(select auth.uid()) = id` / `= user_id`). `anon` has no policy, so
+  RLS denies it every row (it still holds the table GRANTs — the protection is RLS, not missing privileges); the
+  service role bypasses RLS.
 - **The plain `db` Drizzle client connects as `postgres` and bypasses RLS.** For user-domain tables always go
   through `withUserContext(userId, (tx) => …)` (`app/lib/db/with-user-context.ts`), with the id from
   `getCurrentUserId()` (`app/lib/auth/user.ts`, verified JWT `sub`). It runs the callback in a transaction as the
   `authenticated` role with that user's claims, so the policies apply. Still scope queries by the same user id —
   RLS is the backstop, not the only check.
+- **Inside the callback use only `tx`.** Using the module-level `db`, issuing `RESET ROLE`, or nesting another
+  `withUserContext` escapes the role switch — RLS is a backstop for trusted code, not a sandbox.
+- `withUserContext` also upserts the caller's `public.users` row (from `auth.users`, as `postgres`, before the role
+  switch). The `on_auth_user_created` trigger swallows its own failures so it can never block sign-up; this
+  self-heals the row so a missed trigger doesn't break every later `follows` insert on its FK.
 - `follows.target_id` has no foreign key; a deleted fighter/fight/event leaves an orphan row, so readers must
   INNER JOIN to the target table.
+
+## Follows (Story 5.4)
+
+- `FollowButton` (`app/components/atomic`) is on the fighter, fight and event page headers. Signed-in users toggle
+  optimistically; an inline **Undo** shows for 5s; failures revert the star and show an error toast. Signed-out
+  visitors get a link to `/auth/signin?next=<page>` and land back on the same page.
+- Server Actions `followTarget` / `unfollowTarget` (`app/actions/follows.ts`) take `{ targetType, targetId }`, validate
+  it with zod, take the user **only** from `getCurrentUserId()`, and run inside `withUserContext` (only `tx`). They return
+  `{ ok: true } | { ok: false, error }` (`unauthenticated | invalid | not-found | limit | failed`) and never throw.
+  Follow is idempotent; the target must exist (`target_id` has no FK); the cap is `MAX_FOLLOWS_PER_USER` (500).
+- **Never put follow state in a `"use cache"` query.** The per-user state comes from `FollowButtonSlot` (async server
+  component, reads cookies) rendered inside `<Suspense>` with `FollowButtonFallback`, like `AuthControls`.
+- Story 5.5 must revalidate `/home` when it exists; the entity pages are not revalidated (their cached data has no
+  follow state).
+
+### Follow manual checklist
+
+1. Signed out, open a fighter page, tap the star → Google sign-in → you return to the same fighter page.
+2. Refresh → the star is filled. Tap it → unfollows; **Undo** appears for ~5s and re-follows.
+3. Repeat on a fight page and an event page.
+4. Open the same page in two tabs and follow in both → no error (idempotent).
+5. Sign in as a second user → the first user's stars are not filled, and following doesn't affect them.
+6. Offline (DevTools) → tap the star → it reverts and an error toast appears.
 
 ## Supabase Redirect URLs
 

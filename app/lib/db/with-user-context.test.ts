@@ -31,7 +31,7 @@ describe("withUserContext", () => {
     expect(mockTransaction).toHaveBeenCalledTimes(1);
   });
 
-  it("sets the JWT claims transaction-locally, then switches to the authenticated role — before fn runs", async () => {
+  it("ensures the users row (as postgres), sets the JWT claims transaction-locally, then switches to the authenticated role — before fn runs", async () => {
     const order: string[] = [];
     mockExecute.mockImplementation(async (q: SQL) => {
       order.push(render(q).sql);
@@ -41,16 +41,39 @@ describe("withUserContext", () => {
       order.push("fn");
     });
 
-    expect(order).toHaveLength(3);
+    expect(order).toHaveLength(4);
+    expect(order[0]).toMatch(/insert into public\.users/);
+    expect(order[0]).toMatch(/from auth\.users/);
+    expect(order[0]).toMatch(/on conflict \(id\) do nothing/);
+    expect(order[1]).toContain("set_config('request.jwt.claims'");
+    expect(order[1]).toMatch(/, true\)$/); // is_local = true → transaction-scoped
+    expect(order[2]).toBe("set local role authenticated");
+    expect(order[3]).toBe("fn");
+  });
+
+  it("ensureUser: false skips the users-row upsert (read-only callers) but still switches role", async () => {
+    const order: string[] = [];
+    mockExecute.mockImplementation(async (q: SQL) => {
+      order.push(render(q).sql);
+      return [];
+    });
+    await withUserContext(USER_ID, async () => undefined, { ensureUser: false });
+    expect(order).toHaveLength(2);
     expect(order[0]).toContain("set_config('request.jwt.claims'");
-    expect(order[0]).toMatch(/, true\)$/); // is_local = true → transaction-scoped
     expect(order[1]).toBe("set local role authenticated");
-    expect(order[2]).toBe("fn");
+    expect(order.join(" ")).not.toMatch(/insert into public.users/);
+  });
+
+  it("binds the user id in the ensure-user statement (not inlined SQL)", async () => {
+    await withUserContext(USER_ID, async () => undefined);
+    const { sql: text, params } = render(mockExecute.mock.calls[0]![0] as SQL);
+    expect(params).toContain(USER_ID);
+    expect(text).not.toContain(USER_ID);
   });
 
   it("passes the verified user id as the `sub` claim (as a bound parameter, not inlined SQL)", async () => {
     await withUserContext(USER_ID, async () => undefined);
-    const { params } = render(mockExecute.mock.calls[0]![0] as SQL);
+    const { params } = render(mockExecute.mock.calls[1]![0] as SQL);
     expect(JSON.parse(params[0] as string)).toEqual({ sub: USER_ID, role: "authenticated" });
   });
 

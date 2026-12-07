@@ -1,6 +1,24 @@
 import { render, screen } from "@testing-library/react";
 import { axe } from "vitest-axe";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// The slot is an async server component that reads cookies/DB; render a stub that exposes its props.
+vi.mock("@/app/components/composite/FollowButtonSlot", () => ({
+  FollowButtonSlot: (props: {
+    targetType: string;
+    targetId: string;
+    name: string;
+    nextPath: string;
+  }) => (
+    <span
+      data-testid="follow-slot"
+      data-target-type={props.targetType}
+      data-target-id={props.targetId}
+      data-name={props.name}
+      data-next-path={props.nextPath}
+    />
+  ),
+}));
 
 import { FightPageTemplate, FightPageTemplateSkeleton } from "./FightPageTemplate";
 import type { FightPageData } from "@/app/lib/db/queries/fight";
@@ -461,5 +479,19 @@ describe("FightPageTemplateSkeleton", () => {
     const { container } = render(<FightPageTemplateSkeleton />);
     const pulseEls = container.querySelectorAll(".animate-pulse");
     expect(pulseEls.length).toBeGreaterThan(0);
+  });
+});
+
+describe("FightPageTemplate follow button", () => {
+  it("renders the FollowButton slot for the fight with a return path to the matchup page", () => {
+    render(<FightPageTemplate data={DATA_SCHEDULED} />);
+    const slot = screen.getByTestId("follow-slot");
+    expect(slot).toHaveAttribute("data-target-type", "fight");
+    expect(slot).toHaveAttribute("data-target-id", DATA_SCHEDULED.fight.id);
+    expect(slot).toHaveAttribute("data-name", "Alex Pereira vs. Jiri Prochazka");
+    expect(slot).toHaveAttribute(
+      "data-next-path",
+      `/ufc/fight/${DATA_SCHEDULED.event.slug}/${DATA_SCHEDULED.fighterA.fighter.slug}-vs-${DATA_SCHEDULED.fighterB.fighter.slug}`
+    );
   });
 });

@@ -245,3 +245,19 @@ Story 1-8 additions were clean. All findings are in earlier-story code and surfa
 - **Auth fallback skeleton is a fixed 34×76px; no account indicator below `lg`** — the nav shifts at `lg` when the email label streams in, and signed-in mobile users see only "Sign out". Revisit with the 5.6 BottomTabBar / an account menu.
 - **`server.ts` `setAll` still swallows errors and ignores `headers` in Route Handlers/Actions** — only `updateSession` honours them. Route Handler cookie writes don't throw and the auth routes now set no-store manually; revisit if more cookie-writing handlers appear.
 - **Replayed/refreshed `?code=` while already signed in shows a false auth-error toast** — `/auth/callback` fails on the second exchange. Rare; could check `getClaims()` before failing.
+
+## Deferred from: code review of 5-3-create-users-follows-tables-rls-policies (2026-11-20)
+
+- **`users_update_own` has no column restriction** — a user can overwrite their own `email`/`created_at`/`updated_at`. AC6 fixes the policy shape; REVOKE UPDATE + GRANT (display_name) needs migration 0012. Revisit before anything trusts `public.users.email` (5.8/G6).
+- **`auth.users` email/name changes never sync; empty-string edge cases** — trigger is AFTER INSERT only; `COALESCE(new.email,'')` stores `''` for email-less providers and an empty `full_name` blocks the `name` fallback (use `NULLIF(trim(..),'')`). Out of scope per Dev Notes.
+- **`withUserContext` isolation and `follows` hardening** — no nesting guard, callbacks can use `db` instead of `tx`; `follows_update_own` lets users rewrite `target_type`/`target_id`/`created_at`; `target_id` unvalidated and uncapped per user. Add validation/cap with the 5.4 Server Actions.
+- **Anonymous-auth users pass `getCurrentUserId`** — fine while anonymous sign-ins are disabled; revisit if enabled.
+
+## Deferred from: code review of 5-3-create-users-follows-tables-rls-policies (2026-12-07)
+
+- **Deleted/banned user with a still-valid JWT** — `getClaims` validates the signature only, so the `sub` passes and a `follows` insert fails with an opaque FK error. Map that error in the 5.4 Server Actions.
+
+## Deferred from: code review of 5-4-build-followbutton-follow-unfollow-server-actions (2026-12-07)
+
+- **Orphaned follows count toward the 500 cap** — `follows.target_id` has no FK, so rows for deleted targets linger and still count; nothing lets a user remove them. Handle with a follows list / cleanup in 5.5.
+- **No real-Postgres test of the follow actions** — every test mocks `tx`; Drizzle query shapes and RLS were only checked by the one-off rolled-back smoke script. Revisit if CI ever gets a database.

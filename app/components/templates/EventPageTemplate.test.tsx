@@ -1,6 +1,24 @@
 import { render, screen } from "@testing-library/react";
 import { axe } from "vitest-axe";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// The slot is an async server component that reads cookies/DB; render a stub that exposes its props.
+vi.mock("@/app/components/composite/FollowButtonSlot", () => ({
+  FollowButtonSlot: (props: {
+    targetType: string;
+    targetId: string;
+    name: string;
+    nextPath: string;
+  }) => (
+    <span
+      data-testid="follow-slot"
+      data-target-type={props.targetType}
+      data-target-id={props.targetId}
+      data-name={props.name}
+      data-next-path={props.nextPath}
+    />
+  ),
+}));
 
 import { EventPageTemplate, EventPageTemplateSkeleton } from "./EventPageTemplate";
 import type { EventPageData } from "@/app/lib/db/queries/events";
@@ -313,5 +331,16 @@ describe("EventPageTemplateSkeleton", () => {
   it("contains animate-pulse skeleton blocks", () => {
     const { container } = render(<EventPageTemplateSkeleton />);
     expect(container.querySelector(".animate-pulse")).toBeInTheDocument();
+  });
+});
+
+describe("EventPageTemplate follow button", () => {
+  it("renders the FollowButton slot for the event with a return path to this page", () => {
+    render(<EventPageTemplate data={DATA} />);
+    const slot = screen.getByTestId("follow-slot");
+    expect(slot).toHaveAttribute("data-target-type", "event");
+    expect(slot).toHaveAttribute("data-target-id", DATA.event.id);
+    expect(slot).toHaveAttribute("data-name", DATA.event.name);
+    expect(slot).toHaveAttribute("data-next-path", `/ufc/event/${DATA.event.slug}`);
   });
 });

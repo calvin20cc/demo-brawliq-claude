@@ -104,6 +104,24 @@ const MOCK_DATA: FighterPageData = {
   recentFights: [{ fight: FIGHT, opponent: OPPONENT, rounds: [ROUND] }],
 };
 
+// The slot is an async server component that reads cookies/DB; render a stub that exposes its props.
+vi.mock("@/app/components/composite/FollowButtonSlot", () => ({
+  FollowButtonSlot: (props: {
+    targetType: string;
+    targetId: string;
+    name: string;
+    nextPath: string;
+  }) => (
+    <span
+      data-testid="follow-slot"
+      data-target-type={props.targetType}
+      data-target-id={props.targetId}
+      data-name={props.name}
+      data-next-path={props.nextPath}
+    />
+  ),
+}));
+
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("FighterPageTemplate", () => {
@@ -195,5 +213,16 @@ describe("FighterPageTemplateSkeleton", () => {
   it("contains animate-pulse skeleton blocks", () => {
     const { container } = render(<FighterPageTemplateSkeleton />);
     expect(container.querySelector(".animate-pulse")).toBeInTheDocument();
+  });
+});
+
+describe("FighterPageTemplate follow button", () => {
+  it("renders the FollowButton slot for the fighter with a return path to this page", () => {
+    render(<FighterPageTemplate data={MOCK_DATA} league="ufc" />);
+    const slot = screen.getByTestId("follow-slot");
+    expect(slot).toHaveAttribute("data-target-type", "fighter");
+    expect(slot).toHaveAttribute("data-target-id", FIGHTER.id);
+    expect(slot).toHaveAttribute("data-name", FIGHTER.fullName);
+    expect(slot).toHaveAttribute("data-next-path", `/ufc/fighter/${FIGHTER.slug}`);
   });
 });

@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
 
+import { FollowButton } from "@/app/components/atomic/FollowButton";
+import { FollowButtonFallback } from "@/app/components/atomic/FollowButtonFallback";
 import { FighterAvatar, FighterAvatarSkeleton } from "@/app/components/atomic/FighterAvatar";
 import { StatGrid, StatGridSkeleton } from "@/app/components/atomic/StatGrid";
 import { StatRow, StatRowSkeleton } from "@/app/components/atomic/StatRow";
@@ -204,6 +206,41 @@ export default function StyleguidePage() {
         <h1 className="font-display text-h1">BrawlIQ Styleguide</h1>
         <ThemeToggle />
       </header>
+
+      <section className="flex flex-col gap-4">
+        <h2 className="font-display text-h3">FollowButton (Story 5.4)</h2>
+        <p className="text-text-muted text-body-sm">
+          Static states. The signed-in buttons use a placeholder id, so tapping them while signed in
+          is rejected as not-found (nothing is written) and shows the error toast.
+        </p>
+        <div className="flex flex-wrap items-center gap-6">
+          <FollowButton
+            targetType="fighter"
+            targetId="00000000-0000-4000-8000-000000000000"
+            name="Sample Fighter"
+            initialFollowing={false}
+            isSignedIn
+            nextPath="/styleguide"
+          />
+          <FollowButton
+            targetType="fighter"
+            targetId="00000000-0000-4000-8000-000000000000"
+            name="Sample Fighter"
+            initialFollowing
+            isSignedIn
+            nextPath="/styleguide"
+          />
+          <FollowButton
+            targetType="fighter"
+            targetId="00000000-0000-4000-8000-000000000000"
+            name="Sample Fighter"
+            initialFollowing={false}
+            isSignedIn={false}
+            nextPath="/styleguide"
+          />
+          <FollowButtonFallback />
+        </div>
+      </section>
 
       {/* Story 1.12 — SearchCommandMenu. Press / to open (or click the button). */}
       <section className="flex flex-col gap-4">

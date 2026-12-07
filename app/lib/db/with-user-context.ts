@@ -22,15 +22,39 @@ export type UserContextTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 // `userId` must come from a VERIFIED session — use getCurrentUserId() (claims.sub via
 // auth.getClaims()), never a request parameter. RLS is the backstop; callers should still
 // scope their queries by the same id.
+//
+// Inside `fn`, use ONLY the `tx` you are given: the module-level `db` runs as `postgres` and
+// bypasses RLS, and `RESET ROLE` / nested withUserContext calls would defeat the role switch.
+//
+// Before switching roles it self-heals the `public.users` row (as `postgres`, since `authenticated`
+// has no INSERT policy on users). The on_auth_user_created trigger deliberately swallows failures
+// so it can never block sign-up; without this, one swallowed failure would leave an account whose
+// every `follows` insert fails its FK.
+//
+// `options.ensureUser` (default true) can be set to false by READ-ONLY callers (e.g. rendering a
+// follow star on every page view) to skip that upsert write; anything that writes keeps the default.
 export async function withUserContext<T>(
   userId: string,
-  fn: (tx: UserContextTx) => Promise<T>
+  fn: (tx: UserContextTx) => Promise<T>,
+  options: { ensureUser?: boolean } = {}
 ): Promise<T> {
   if (!isUuid(userId)) {
     throw new Error("withUserContext: userId must be a UUID");
   }
 
+  const ensureUser = options.ensureUser ?? true;
+
   return db.transaction(async (tx) => {
+    if (ensureUser) {
+      await tx.execute(sql`
+        insert into public.users (id, email, display_name)
+        select id, coalesce(email, ''),
+               coalesce(raw_user_meta_data ->> 'full_name', raw_user_meta_data ->> 'name')
+        from auth.users
+        where id = ${userId}::uuid
+        on conflict (id) do nothing
+      `);
+    }
     await tx.execute(
       sql`select set_config('request.jwt.claims', ${JSON.stringify({ sub: userId, role: "authenticated" })}, true)`
     );

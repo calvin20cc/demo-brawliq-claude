@@ -1,6 +1,6 @@
 # Story 5.3: Create Users, Follows Tables + RLS Policies
 
-Status: review
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -155,3 +155,22 @@ Claude Sonnet 5.5 (claude-sonnet-5-5)
 ### Change Log
 
 - 2026-11-20: Applied migration 0011 to live Supabase, verified RLS live; story → review.
+
+### Review Findings
+
+Code review 2026-11-20 (Blind Hunter, Edge Case Hunter, Acceptance Auditor). Acceptance Auditor: AC1–AC7 PASS, no AC violations. 1 decision-needed, 4 patch, 4 defer, 9 dismissed.
+
+- [x] [Review][Decision→Patch, Calvin chose (a)] Trigger swallows all errors; add an ensure-user upsert (INSERT … ON CONFLICT DO NOTHING) in `withUserContext`/auth callback — "next sign-in can repair the row" is false — `handle_new_user()` is AFTER INSERT only and nothing upserts `public.users` at sign-in or in `withUserContext`, so one swallowed failure leaves an account with no `users` row, and every later `follows` insert then fails its FK opaquely. Options: (a) add an ensure-user upsert in `withUserContext`/the auth callback; (b) only correct the comment and rely on the WARNING log; (c) defer the self-heal to 5.4. [supabase/migrations/0011_users_follows_rls.sql:47]
+- [x] [Review][Patch] `getCurrentUserId` treats every `getClaims` failure as signed-out with no logging; log the error (5.2 precedent) and assert `getSession` is absent in the "uses getClaims" test, which currently proves little [app/lib/auth/user.ts:17, app/lib/auth/user.test.ts:25]
+- [x] [Review][Patch] Negative migration tests are weak — `FOR (INSERT|DELETE)` misses `FOR ALL`; the open-policy check misses `TO anon, authenticated`, `USING (1=1)` and a missing `TO` clause (defaults to PUBLIC) [app/lib/db/migrations.test.ts:92,98]
+- [x] [Review][Patch] Docs overstate the boundary — "anon has no access" is RLS + no policy (anon keeps table GRANTs), and RLS is a backstop that the callback can bypass via `db`, `RESET ROLE` or nesting; reword and add a "don't nest, use `tx` only" note [docs/auth.md:52]
+- [x] [Review][Patch] `0011` comment claims the backfill/next sign-in can repair a failed row; fix the wording (resolve together with the Decision above; needs a new migration or a comment-only change since 0011 is applied live) [supabase/migrations/0011_users_follows_rls.sql:47]
+- [x] [Review][Defer] `users_update_own` allows any column (a user can set their own `email`/`created_at`) — AC6 specifies this policy shape; column-level hardening would need migration 0012 — deferred, nothing consumes `public.users.email` yet; revisit before 5.8/notifications
+- [x] [Review][Defer] Email/display_name changes in `auth.users` never sync; `''` email for email-less providers and `''` full_name not coalesced to the `name` fallback (`NULLIF(trim(..),'')`) — deferred, Dev Notes put email sync out of scope
+- [x] [Review][Defer] `withUserContext` doesn't prevent nesting or callbacks using `db` instead of `tx`; `follows` UPDATE policy lets users rewrite `target_*`/`created_at`; `target_id` unvalidated with no per-user row cap — deferred, trusted-code boundary and documented orphan risk; add a cap/validation in 5.4
+- [x] [Review][Defer] Anonymous-auth users (`is_anonymous`) pass `getCurrentUserId` and get the `authenticated` role — deferred, anonymous sign-ins are not enabled
+
+Re-review 2026-12-07 (3 layers again): findings 1–2 below are the only new ones; everything else duplicated the items above.
+
+- [x] [Review][Decision→Dismissed, Calvin chose (a): no other DB tracks migrations] d4e9a83 rewrote `when` for 0008–0010 (and swapped 0007/0008 idx) in `_journal.json`. drizzle compares only `when` against the newest applied `created_at`, so any DB that applied 0008–0010 under the old values (staging, a teammate DB) would re-run them on `db:migrate`. Live apply of 0011 succeeded, so the live DB is likely fine. Confirm no other DB tracks these migrations, or make 0008–0010 idempotent [supabase/migrations/meta/_journal.json:52-85]
+- [x] [Review][Defer] A JWT that is signature-valid for a deleted/banned auth user passes `getClaims`, so a `follows` insert fails with an FK error instead of a clean signed-out result — deferred, handle in 5.4 Server Action error mapping [app/lib/auth/user.ts]

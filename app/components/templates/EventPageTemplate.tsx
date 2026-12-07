@@ -1,6 +1,9 @@
+import { Suspense } from "react";
 import Link from "next/link";
 
+import { FollowButtonFallback } from "@/app/components/atomic/FollowButtonFallback";
 import { FightCard, FightCardSkeleton } from "@/app/components/composite/FightCard";
+import { FollowButtonSlot } from "@/app/components/composite/FollowButtonSlot";
 import { cn } from "@/app/lib/utils/cn";
 import {
   deriveFavoredFighter,
@@ -60,7 +63,17 @@ export function EventPageTemplate({ data, className }: EventPageTemplateProps) {
             {fights.length}-fight card
           </span>
         )}
-        <h1 className="font-display text-h1 text-text">{event.name}</h1>
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="font-display text-h1 text-text min-w-0">{event.name}</h1>
+          <Suspense fallback={<FollowButtonFallback />}>
+            <FollowButtonSlot
+              targetType="event"
+              targetId={event.id}
+              name={event.name}
+              nextPath={`/${league.slug}/event/${event.slug}`}
+            />
+          </Suspense>
+        </div>
         {kicker && (
           <p className="text-text-muted font-mono text-[11px] tracking-[0.1em]">{kicker}</p>
         )}

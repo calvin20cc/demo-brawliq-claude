@@ -1,12 +1,15 @@
+import { Suspense } from "react";
 import Link from "next/link";
 
 import { FighterAvatar, FighterAvatarSkeleton } from "@/app/components/atomic/FighterAvatar";
 import { CalibrationLine } from "@/app/components/atomic/CalibrationLine";
+import { FollowButtonFallback } from "@/app/components/atomic/FollowButtonFallback";
 import { NoConfidentPick } from "@/app/components/atomic/NoConfidentPick";
 import { PredictionBar, PredictionBarSkeleton } from "@/app/components/atomic/PredictionBar";
 import { PredictionWhy } from "@/app/components/atomic/PredictionWhy";
 import { StatGrid, StatGridSkeleton } from "@/app/components/atomic/StatGrid";
 import type { StatGridFavored } from "@/app/components/atomic/StatGrid";
+import { FollowButtonSlot } from "@/app/components/composite/FollowButtonSlot";
 import { cn } from "@/app/lib/utils/cn";
 import {
   deriveFavoredFighter,
@@ -69,13 +72,23 @@ function FightHero({ data }: { data: FightPageData }) {
 
   return (
     <section aria-label="Fight matchup" className="bg-surface flex flex-col gap-4 rounded p-6">
-      {/* Event back-link */}
-      <Link
-        href={eventHref}
-        className="text-text-muted hover:text-brand-gold text-body-sm transition-colors self-start"
-      >
-        ← {event.name}
-      </Link>
+      {/* Event back-link + follow */}
+      <div className="flex items-center justify-between gap-3">
+        <Link
+          href={eventHref}
+          className="text-text-muted hover:text-brand-gold text-body-sm transition-colors"
+        >
+          ← {event.name}
+        </Link>
+        <Suspense fallback={<FollowButtonFallback />}>
+          <FollowButtonSlot
+            targetType="fight"
+            targetId={fight.id}
+            name={`${fighterA.fighter.fullName} vs. ${fighterB.fighter.fullName}`}
+            nextPath={`/${league.slug}/fight/${event.slug}/${fighterA.fighter.slug}-vs-${fighterB.fighter.slug}`}
+          />
+        </Suspense>
+      </div>
 
       {/* H1 — screen-reader-only; visuals come from the fighter name links below */}
       <h1 className="sr-only">

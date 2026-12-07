@@ -44,7 +44,8 @@ CREATE TRIGGER trg_follows_updated_at BEFORE UPDATE ON "follows"
 -- SECURITY DEFINER: the auth system's role cannot write public.users directly.
 -- search_path = '' + fully-qualified names: required hardening for definer functions.
 -- Must NEVER raise: an exception in an auth.users trigger would block sign-up for everyone, so
--- any failure is downgraded to a WARNING (the backfill/next sign-in can repair the row).
+-- any failure is downgraded to a WARNING. The row is self-healed by withUserContext()
+-- (app/lib/db/with-user-context.ts) the next time that user touches user-domain data.
 CREATE OR REPLACE FUNCTION public.handle_new_user() RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER

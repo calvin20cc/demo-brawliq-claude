@@ -1,13 +1,18 @@
 import { FighterAvatar, FighterAvatarSkeleton } from "@/app/components/atomic/FighterAvatar";
 import { StatGrid, StatGridSkeleton } from "@/app/components/atomic/StatGrid";
 import { StatRow, StatRowSkeleton } from "@/app/components/atomic/StatRow";
+import { Suspense } from "react";
+
 import { CompareWithPicker } from "@/app/components/atomic/CompareWithPicker";
+import { FollowButtonFallback } from "@/app/components/atomic/FollowButtonFallback";
+import { FollowButtonSlot } from "@/app/components/composite/FollowButtonSlot";
 import { cn } from "@/app/lib/utils/cn";
 import type { CareerStats, FighterPageData, RecentFight } from "@/app/lib/db/queries/fighters";
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 function Hero({
+  fighterId,
   fullName,
   nickname,
   wins,
@@ -16,6 +21,7 @@ function Hero({
   league,
   fighterSlug,
 }: {
+  fighterId: string;
   fullName: string;
   nickname: string | null | undefined;
   wins: number;
@@ -46,6 +52,14 @@ function Hero({
           <span className="text-text-muted text-body-sm ml-2">(W-L-D)</span>
         </p>
       </div>
+      <Suspense fallback={<FollowButtonFallback />}>
+        <FollowButtonSlot
+          targetType="fighter"
+          targetId={fighterId}
+          name={fullName}
+          nextPath={`/${league}/fighter/${fighterSlug}`}
+        />
+      </Suspense>
       <CompareWithPicker league={league} fighterSlug={fighterSlug} />
     </section>
   );
@@ -166,6 +180,7 @@ export function FighterPageTemplate({ data, league, className }: FighterPageTemp
   return (
     <article className={cn("flex flex-col gap-8", className)}>
       <Hero
+        fighterId={fighter.id}
         fullName={fighter.fullName}
         nickname={fighter.nickname}
         wins={record.wins}
