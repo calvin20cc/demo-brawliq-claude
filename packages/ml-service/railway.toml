@@ -1,0 +1,12 @@
+# Railway service config for the ML service. Deploy from packages/ml-service
+# (see docs/runbook/ml-service-deploy.md).
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+# The app downloads the model from Supabase Storage at startup, so give it time.
+healthcheckPath = "/health"
+healthcheckTimeout = 180
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5

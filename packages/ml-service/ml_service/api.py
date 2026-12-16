@@ -94,10 +94,41 @@ def _load_model(settings: Settings) -> tuple[Any, dict[str, Any]]:
 # ── Lifespan ──────────────────────────────────────────────────────────────────
 
 
+def assert_production_secrets(settings: Settings) -> None:
+    """Refuse to serve in production with unauthenticated endpoints.
+
+    With ML_SERVICE_API_KEY unset the /v1/* routes skip auth, and with WEBHOOK_SECRET
+    unset the fights webhook skips its HMAC check. That is convenient locally but
+    would expose both on a public URL, so production must set them.
+    """
+    if settings.brawliq_env != "production":
+        return
+    missing = [
+        name
+        for name, value in (
+            ("ML_SERVICE_API_KEY", settings.ml_service_api_key),
+            ("WEBHOOK_SECRET", settings.webhook_secret),
+        )
+        if not value
+    ]
+    if missing:
+        raise RuntimeError(
+            "Refusing to start in production without: "
+            + ", ".join(missing)
+            + ". These guard the public /v1/* and /webhooks/fights endpoints."
+        )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     init_observability(settings)
+
+    try:
+        assert_production_secrets(settings)
+    except RuntimeError as exc:
+        log.error("insecure_production_config", error=str(exc))
+        raise SystemExit(1) from exc
 
     try:
         model, metadata = _load_model(settings)

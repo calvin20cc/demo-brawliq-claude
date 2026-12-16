@@ -19,7 +19,9 @@ EXPOSE 8000
 
 # Use the built-in Python stdlib to avoid needing curl in the slim image.
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"
+    CMD python -c "import os, urllib.request; urllib.request.urlopen('http://localhost:%s/health' % os.environ.get('PORT', '8000'))"
 
 # Production entrypoint (--reload is for local dev only).
-ENTRYPOINT ["uvicorn", "ml_service.api:app", "--host", "0.0.0.0", "--port", "8000"]
+# Railway injects the port to listen on as $PORT; default to 8000 elsewhere. `exec` keeps
+# uvicorn as PID 1 so it receives SIGTERM on deploys.
+ENTRYPOINT ["sh", "-c", "exec uvicorn ml_service.api:app --host 0.0.0.0 --port ${PORT:-8000}"]
