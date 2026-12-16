@@ -75,6 +75,48 @@ def test_fetch_solves_challenge_then_returns_real_html(
     assert "nonce=" in body and "n=" in body
 
 
+def _literal_target_body(nonce: str, zeros: str) -> str:
+    # Markup served from 2026-12: the target is a literal zero prefix,
+    # not `new Array(n+1)`.
+    return (
+        "<html><body><p>Checking your browser…</p>"
+        f'<script>var nonce="{nonce}",\n    target="{zeros}";\n'
+        "xhr.open('POST',\"/__c\",true);</script></body></html>"
+    )
+
+
+@pytest.mark.parametrize("zeros", ["0", "00", "000"])
+def test_fetch_solves_literal_target_challenge(
+    httpx_mock: HTTPXMock, fake_storage: FakeStorage, zeros: str
+) -> None:
+    # Regression (2026-12-16): ufcstats changed `target=new Array(2+1).join('0')` to
+    # `target="00"`; the old regex missed it and every daily ingest failed with
+    # "nonce/target not found". The difficulty is the literal's length.
+    nonce = "6c957e50c7e496a2"
+    httpx_mock.add_response(url=URL, text=_literal_target_body(nonce, zeros))
+    httpx_mock.add_response(url="https://example.com/__c", status_code=204)
+    httpx_mock.add_response(url=URL, text="<html>real fight data</html>")
+
+    client = build_http_client("UA")
+    try:
+        source = ExampleSource(
+            http_client=client,
+            storage_client=fake_storage,
+            bucket="raw-scrapes",
+            rate_limiter=RateLimiter(1000),
+        )
+        doc = source.fetch_and_archive(FetchTarget(URL))
+    finally:
+        client.close()
+
+    assert "real fight data" in doc.html
+    post = next(r for r in httpx_mock.get_requests() if r.method == "POST")
+    form = dict(pair.split("=") for pair in post.content.decode().split("&"))
+    assert form["nonce"] == nonce
+    digest = hashlib.sha256(f"{nonce}:{form['n']}".encode()).hexdigest()
+    assert digest.startswith(zeros)
+
+
 def test_solve_nonce_rejects_nonpositive_difficulty() -> None:
     # Regression: difficulty 0 makes the target "" match every hash (n=0 always
     # "solves" it) — a scheme change must fail loudly, not post a junk clearance.
