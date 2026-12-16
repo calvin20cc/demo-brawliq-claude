@@ -2,9 +2,10 @@ import "server-only";
 
 import { and, desc, eq, gt, or, sql } from "drizzle-orm";
 
+import { exportLockKey } from "@/app/lib/account/lockKeys";
 import { describeFailure } from "@/app/lib/account/sanitize";
 import { db } from "@/app/lib/db/client";
-import { auditLog, dataExportRequests } from "@/app/lib/db/schema";
+import { auditLog, dataExportRequests, users } from "@/app/lib/db/schema";
 import { ensureUserRow, withUserContext } from "@/app/lib/db/with-user-context";
 import { isUuid } from "@/app/lib/utils/isUuid";
 
@@ -33,7 +34,9 @@ export const AUDIT_ACTION_EXPORT_REQUESTED = "account.data_export.requested";
 
 export type ClaimResult =
   | { claimed: true; requestId: string; createdAt: Date }
-  | { claimed: false; nextAllowedAt: Date };
+  | { claimed: false; nextAllowedAt: Date }
+  // The account was deleted (Story 5.9): no export may start, and an in-flight deletion wins.
+  | { claimed: false; deleted: true };
 
 // Atomically claim the user's export allowance. A per-user advisory lock serialises concurrent
 // requests, so two clicks (or two tabs) can't both pass the check. Counted toward the 24h limit:
@@ -45,8 +48,16 @@ export async function claimExportRequest(userId: string): Promise<ClaimResult> {
     // The request row has an FK to public.users; self-heal it like withUserContext does.
     await ensureUserRow(tx, userId);
     await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`data_export:${userId}`}, 0))`
+      sql`select pg_advisory_xact_lock(hashtextextended(${exportLockKey(userId)}, 0))`
     );
+
+    // A deleted account (tombstone) must never start an export.
+    const [account] = await tx
+      .select({ deletedAt: users.deletedAt })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    if (account?.deletedAt) return { claimed: false as const, deleted: true as const };
 
     const [recent] = await tx
       .select({ createdAt: dataExportRequests.createdAt })

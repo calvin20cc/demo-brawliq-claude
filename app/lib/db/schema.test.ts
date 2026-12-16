@@ -174,4 +174,13 @@ describe("db schema", () => {
       ]);
     });
   });
+
+  describe("account deletion (Story 5.9)", () => {
+    it("users has a nullable timestamptz deleted_at (the tombstone marker)", () => {
+      const cols = getTableColumns(schema.users);
+      expect(columnNames(schema.users)).toEqual(expect.arrayContaining(["deleted_at"]));
+      expect(cols.deletedAt.notNull).toBe(false);
+      expect(cols.deletedAt.dataType).toBe("date");
+    });
+  });
 });

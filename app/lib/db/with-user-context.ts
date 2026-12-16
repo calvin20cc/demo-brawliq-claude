@@ -35,6 +35,8 @@ export type UserContextTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 // follow star on every page view) to skip that upsert write; anything that writes keeps the default.
 // Self-heals the `public.users` row (see above). Exported so server-only WRITE paths that run as
 // `postgres` (not through RLS) — e.g. the data-export claim — can guarantee the FK target exists.
+// A SOFT-DELETED auth user (account deletion, Story 5.9) is never healed: that would resurrect a
+// deleted account as a live `users` row that the day-30 purge can't see.
 export async function ensureUserRow(tx: UserContextTx, userId: string): Promise<void> {
   await tx.execute(sql`
     insert into public.users (id, email, display_name)
@@ -42,6 +44,7 @@ export async function ensureUserRow(tx: UserContextTx, userId: string): Promise<
            coalesce(raw_user_meta_data ->> 'full_name', raw_user_meta_data ->> 'name')
     from auth.users
     where id = ${userId}::uuid
+      and deleted_at is null
     on conflict (id) do nothing
   `);
 }

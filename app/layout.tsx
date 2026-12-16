@@ -7,6 +7,7 @@ import { ThemeProvider } from "@/app/components/theme/ThemeProvider";
 import { TopNav } from "@/app/components/nav/TopNav";
 import { AuthControls } from "@/app/components/nav/AuthControls";
 import { AuthControlsFallback } from "@/app/components/nav/SignInLink";
+import { AccountDeletedToast } from "@/app/components/nav/AccountDeletedToast";
 import { AuthErrorToast } from "@/app/components/nav/AuthErrorToast";
 import { BottomTabBar, BottomTabBarFallback } from "@/app/components/nav/BottomTabBar";
 import { SecondaryNav, SecondaryNavFallback } from "@/app/components/nav/SecondaryNav";
@@ -75,6 +76,9 @@ export default function RootLayout({
             </Suspense>
             <Suspense fallback={null}>
               <AuthErrorToast />
+            </Suspense>
+            <Suspense fallback={null}>
+              <AccountDeletedToast />
             </Suspense>
             {/* Toasts sit above the mobile BottomTabBar (bar height + safe area + 1rem). Sonner
               switches to mobileOffset at 600px and below; between 600 and 1023px the bar is still

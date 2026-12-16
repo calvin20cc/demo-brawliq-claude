@@ -50,6 +50,8 @@ export async function requestDataExport(
   try {
     const claim = await claimExportRequest(userId);
     if (!claim.claimed) {
+      // A deleted account can't export (Story 5.9): treat it like a signed-out session.
+      if ("deleted" in claim) return { ok: false, error: "unauthenticated" };
       return { ok: false, error: "rate-limited", nextAllowedAt: claim.nextAllowedAt.toISOString() };
     }
     requestId = claim.requestId;

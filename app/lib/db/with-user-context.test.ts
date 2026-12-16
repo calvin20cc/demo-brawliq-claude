@@ -14,7 +14,7 @@ const { mockExecute, mockTransaction } = vi.hoisted(() => {
 vi.mock("server-only", () => ({}));
 vi.mock("./client", () => ({ db: { transaction: mockTransaction } }));
 
-import { withUserContext } from "./with-user-context";
+import { ensureUserRow, withUserContext } from "./with-user-context";
 
 const USER_ID = "123e4567-e89b-12d3-a456-426614174000";
 const dialect = new PgDialect();
@@ -23,6 +23,15 @@ const render = (q: SQL) => dialect.sqlToQuery(q);
 beforeEach(() => {
   vi.clearAllMocks();
   mockExecute.mockResolvedValue([]);
+});
+
+describe("ensureUserRow", () => {
+  it("never heals a SOFT-DELETED auth user (it would resurrect a deleted account as a live row)", async () => {
+    await ensureUserRow({ execute: mockExecute } as never, USER_ID);
+    const { sql: text, params } = render(mockExecute.mock.calls[0][0]);
+    expect(text).toMatch(/from auth\.users\s+where id = .*::uuid\s+and deleted_at is null/);
+    expect(params).toContain(USER_ID);
+  });
 });
 
 describe("withUserContext", () => {

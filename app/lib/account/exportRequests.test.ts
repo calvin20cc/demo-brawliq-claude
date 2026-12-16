@@ -103,13 +103,14 @@ beforeEach(() => {
 
 describe("claimExportRequest", () => {
   it("takes a per-user advisory lock first, then checks the 24h window for ready / fresh-pending requests", async () => {
-    m.selectResults = [[]];
+    m.selectResults = [[{ deletedAt: null }], []];
     await claimExportRequest(USER);
     const lock = render(m.executes[0]);
     expect(lock.sql).toMatch(/pg_advisory_xact_lock\(hashtextextended\(/);
     expect(lock.params).toContain(`data_export:${USER}`);
 
-    const { sql, params } = render(m.selectWheres[0]);
+    // selectWheres[0] is the deleted-account check; [1] is the 24h window.
+    const { sql, params } = render(m.selectWheres[1]);
     expect(sql).toMatch(/"user_id" = /);
     expect(sql).not.toMatch(/"status" <> /); // failed rows never count
     expect(sql).toMatch(/"created_at" > now\(\) - make_interval\(hours => /);
@@ -118,8 +119,16 @@ describe("claimExportRequest", () => {
     expect(params).toEqual(expect.arrayContaining([USER, "ready", "pending", 24, 10]));
   });
 
+  it("REFUSES a deleted account (tombstone): no window check, no insert", async () => {
+    m.selectResults = [[{ deletedAt: new Date("2026-12-01T00:00:00Z") }]];
+    await expect(claimExportRequest(USER)).resolves.toEqual({ claimed: false, deleted: true });
+    expect(m.selectWheres).toHaveLength(1);
+    expect(render(m.selectWheres[0]).params).toContain(USER);
+    expect(m.inserted).toEqual([]);
+  });
+
   it("claims a new pending request when nothing recent exists", async () => {
-    m.selectResults = [[]];
+    m.selectResults = [[{ deletedAt: null }], []];
     await expect(claimExportRequest(USER)).resolves.toEqual({
       claimed: true,
       requestId: "req-1",
@@ -130,7 +139,7 @@ describe("claimExportRequest", () => {
 
   it("refuses (and inserts nothing) when a non-failed request exists inside 24h, reporting when to retry", async () => {
     const created = new Date("2026-12-15T10:00:00.000Z");
-    m.selectResults = [[{ createdAt: created }]];
+    m.selectResults = [[{ deletedAt: null }], [{ createdAt: created }]];
     const result = await claimExportRequest(USER);
     expect(result).toEqual({
       claimed: false,
@@ -140,7 +149,7 @@ describe("claimExportRequest", () => {
   });
 
   it("runs as the SERVER (plain db transaction), self-healing the users row first — not under the user's role", async () => {
-    m.selectResults = [[]];
+    m.selectResults = [[{ deletedAt: null }], []];
     let executesWhenEnsured = -1;
     m.ensureUserRow.mockImplementation(async () => {
       executesWhenEnsured = m.executes.length;

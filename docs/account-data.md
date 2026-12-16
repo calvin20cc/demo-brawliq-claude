@@ -71,10 +71,12 @@ live Supabase project is a write to shared infrastructure and needs the project 
 the bucket insert is rejected for the migration role, create a **private** bucket named
 `data-exports` in the Supabase dashboard instead.
 
-## For Story 5.9 (account deletion)
+## Account deletion (Story 5.9 — done, see `docs/account-deletion.md`)
 
-- `data_export_requests` rows cascade with the `users` row, but **Storage objects do not**. Call
-  `deleteUserExports(userId)` (`app/lib/account/exportStorage.ts`) when deleting an account.
+- Deleting an account removes the user's export requests and calls `deleteUserExports(userId)`
+  (`app/lib/account/exportStorage.ts`), because **Storage objects do not cascade** with the `users` row.
+- The deletion takes the same `data_export:<userId>` advisory lock as the export claim, and
+  `claimExportRequest` refuses a deleted account, so an in-flight export can't outlive a deletion.
 - Expired export objects are not swept on a schedule yet (only replaced on the next request) — a
   pg_cron / bucket-lifecycle sweep is a follow-up.
 
@@ -97,5 +99,5 @@ the bucket insert is rejected for the migration role, create a **private** bucke
 
 - An Auth-admin read failure degrades `authIdentity` to `null` with a note instead of failing the export.
 - Failed attempts aren't rate limited (only successful/pending ones hold the 24h window).
-- Story 5.9 must take the `data_export:<userId>` advisory lock before deleting an account, then call
-  `deleteUserExports(userId)`, or an in-flight export can upload an orphan file after deletion.
+- (Done in 5.9) The deletion takes the `data_export:<userId>` advisory lock and calls
+  `deleteUserExports(userId)`; a deleted account can't start an export.

@@ -41,6 +41,9 @@ export async function AccountContent() {
       <Link href="/account/data-export" className={`${buttonClasses("secondary")} w-fit`}>
         Export your data
       </Link>
+      <Link href="/account/delete" className={`${buttonClasses("destructive")} w-fit`}>
+        Delete account
+      </Link>
       <form action={signOut}>
         <Button type="submit" variant="secondary">
           Sign out

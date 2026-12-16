@@ -299,6 +299,11 @@ export const users = pgTable("users", {
   updatedAt: baseColumns.updatedAt,
   email: text("email").notNull(),
   displayName: text("display_name"),
+  // Account deletion (Story 5.9): set when the user deletes their account. The row then stays as a
+  // TOMBSTONE (email anonymized to deleted-<id>@brawliq.invalid, display_name cleared) until the
+  // day-30 purge hard-deletes the auth user, which cascades it away. RLS (migration 0013) makes a
+  // deleted account inert; only server code (plain `db`) ever sets this column.
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
 });
 
 // A user following a fighter, fight or event. `target_id` is polymorphic (which table it points

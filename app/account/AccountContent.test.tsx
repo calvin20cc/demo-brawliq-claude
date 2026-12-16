@@ -52,14 +52,18 @@ describe("AccountContent", () => {
     }
   );
 
-  it("links to the data export page only (account deletion arrives with 5.9)", async () => {
+  it("links to the data export page and the (destructive) delete page — nothing else", async () => {
     m.getClaims.mockResolvedValue({ data: { claims: { email: "fan@example.com" } } });
     const { container } = render(await AccountContent());
     const links = screen.getAllByRole("link");
     expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
       ["Export your data", "/account/data-export"],
+      ["Delete account", "/account/delete"],
     ]);
-    expect(links[0].className).toContain("min-h-[44px]");
+    for (const link of links) expect(link.className).toContain("min-h-[44px]");
+    // Deleting looks destructive (not the neutral secondary style).
+    expect(links[1].className).toContain("border-danger");
+    expect(links[0].className).not.toContain("border-danger");
     expect(await axe(container)).toHaveNoViolations();
   });
 

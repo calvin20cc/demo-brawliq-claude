@@ -289,3 +289,11 @@ Story 1-8 additions were clean. All findings are in earlier-story code and surfa
 - **Story 5.9 must take the `data_export:<userId>` advisory lock before deleting an account**, then call `deleteUserExports(userId)`, or an in-flight export can upload an orphan file after deletion. A valid JWT for a deleted auth user also currently yields a generic "failed".
 - **Failed export attempts aren't rate limited**, so a signed-in user could loop failures to drive repeated export work. Add a failure throttle if abused.
 - **Alternative delivery design:** a route handler that authenticates and 302-redirects to a freshly signed URL, keeping the bearer URL out of the RSC payload and page state. The on-page link was the agreed design.
+
+## Deferred from: code review of 5-9-implement-account-delete-with-30-day-anonymization (2026-12-15)
+
+- **Purge poison-pill starvation:** a tombstone whose purge fails every run is re-selected first each day and only logs a WARNING; 100+ such rows would starve healthy ones and nobody is alerted. Add a failure counter/alert if it ever happens.
+- **Tombstone limbo after an abandoned partial failure:** the still-active auth user can sign in again and sees empty pages until the day-30 purge. Add a `deleted_at` check at sign-in.
+- **"Inert" is an enumeration, not an invariant:** only `users`, `follows` and `data_export_requests` have the `deleted_at` guard. Any future user-scoped table must add it.
+- **Focus on a disabled trigger:** while the deletion is pending the trigger is disabled and focus falls to `<body>`; use `aria-disabled` to keep it focusable.
+- **Third-party processors (Sentry / Vercel Analytics)** aren't addressed on deletion and the page copy doesn't mention them — belongs in the privacy policy (Story 5.10).

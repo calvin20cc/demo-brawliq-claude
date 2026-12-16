@@ -138,6 +138,14 @@ describe("requestDataExport — guards", () => {
     expect(m.markExportFailed).not.toHaveBeenCalled();
   });
 
+  it("a deleted account is treated as signed out: no export, nothing built or uploaded", async () => {
+    m.claimExportRequest.mockResolvedValue({ claimed: false, deleted: true });
+    await expect(requestDataExport()).resolves.toEqual({ ok: false, error: "unauthenticated" });
+    expect(m.buildDataExport).not.toHaveBeenCalled();
+    expect(m.uploadExport).not.toHaveBeenCalled();
+    expect(m.recordExportAudit).not.toHaveBeenCalled();
+  });
+
   it("two concurrent clicks: exactly one proceeds (the claim is the atomic gate)", async () => {
     m.claimExportRequest
       .mockResolvedValueOnce({ claimed: true, requestId: "req-1", createdAt })
