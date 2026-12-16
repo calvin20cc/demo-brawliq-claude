@@ -1,0 +1,4 @@
+# Generated training datasets — not committed
+*.parquet
+*_manifest.json
+training/

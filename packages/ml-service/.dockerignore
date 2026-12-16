@@ -1,0 +1,15 @@
+# Keep the image small and free of local state/secrets.
+.venv
+.git
+**/__pycache__
+**/*.pyc
+.mypy_cache
+.pytest_cache
+.ruff_cache
+.benchmarks
+tests
+.env*
+# Training data and model artifacts live in Supabase Storage, never in the image.
+ml_service/data/training
+ml_service/models/artifacts
+ml_service/training/reports
