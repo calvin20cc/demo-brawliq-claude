@@ -73,19 +73,59 @@ class UFCStatsSource(IngestSource):
         )
         records = 1
 
+        listed_fight_ids: set[str] = set()
+        failed_bouts = 0
         for bout in bouts:
             try:
-                records += self._process_bout(
+                written, fight_id = self._process_bout(
                     bout, repo, event_id, league_id, data_source
                 )
+                records += written
+                listed_fight_ids.add(fight_id)
             except Exception as exc:  # one malformed bout must not abort the event
+                failed_bouts += 1
                 self._log.error(
                     "bout_failed",
                     event_slug=event.slug,
                     fight_url=bout.fight_url,
                     error=repr(exc),
                 )
+        # Trust the page as "the whole card" only if it listed bouts and all parsed.
+        if bouts and failed_bouts == 0:
+            self._cancel_unlisted(event.slug, event_id, listed_fight_ids, repo)
         return records
+
+    def _cancel_unlisted(
+        self,
+        event_slug: str,
+        event_id: str,
+        listed_fight_ids: set[str],
+        repo: IngestRepository,
+    ) -> None:
+        """Cancel fights still held as 'scheduled' that the event page no longer lists.
+
+        Cards change after announcement (fights are scrapped or replaced) and ingest
+        only ever adds or updates fights, so the dropped ones stayed 'scheduled' forever
+        and showed up as stale fights (and got predictions). If the page is later seen
+        listing one again, upserting it restores its real status.
+        """
+        stale = repo.unlisted_scheduled_fight_ids(event_id, listed_fight_ids)
+        if not stale:
+            return
+        # Guard: a card where more fights vanished than remain looks like a truncated
+        # or broken page, not a real card change. Cancel nothing; let a human look.
+        if len(stale) > len(listed_fight_ids):
+            self._log.warning(
+                "cancel_unlisted_skipped",
+                event_slug=event_slug,
+                unlisted=len(stale),
+                listed=len(listed_fight_ids),
+            )
+            return
+        repo.cancel_fights(stale)
+        self._log.info(
+            "fights_cancelled_not_listed", event_slug=event_slug, count=len(stale)
+        )
 
     def _process_bout(
         self,
@@ -94,7 +134,8 @@ class UFCStatsSource(IngestSource):
         event_id: str,
         league_id: str,
         data_source: str,
-    ) -> int:
+    ) -> tuple[int, str]:
+        """Ingest one bout; return (canonical rows written, the fight's id)."""
         if not bout.fighter_a_uid or not bout.fighter_b_uid:
             raise ValueError(f"bout missing fighter ids: {bout.fight_url}")
         if bout.fighter_a_uid == bout.fighter_b_uid:
@@ -163,7 +204,7 @@ class UFCStatsSource(IngestSource):
         written += repo.upsert_rounds(
             round_rows, fight_id=fight_id, league_id=league_id, data_source=data_source
         )
-        return written
+        return written, fight_id
 
     def _ensure_fighter(
         self,

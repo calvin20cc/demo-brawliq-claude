@@ -188,6 +188,28 @@ class IngestRepository:
         )
         return _first_id(res)
 
+    def unlisted_scheduled_fight_ids(
+        self, event_id: str, listed_fight_ids: set[str]
+    ) -> list[str]:
+        """Fights of the event still 'scheduled' and not in ``listed_fight_ids``."""
+        res = (
+            self._c.table("fights")
+            .select("id")
+            .eq("event_id", event_id)
+            .eq("status", "scheduled")
+            .execute()
+        )
+        # supabase-py types `.data` as a loose JSON union; PostgREST rows are dicts.
+        rows = cast(list[dict[str, Any]], res.data or [])
+        return [str(r["id"]) for r in rows if str(r["id"]) not in listed_fight_ids]
+
+    def cancel_fights(self, fight_ids: list[str]) -> None:
+        """Mark fights cancelled; a later ingest that lists one again restores it."""
+        for fight_id in fight_ids:
+            self._c.table("fights").update({"status": "cancelled"}).eq(
+                "id", fight_id
+            ).execute()
+
     def upsert_rounds(
         self,
         rounds: list[tuple[str, ParsedRound]],
