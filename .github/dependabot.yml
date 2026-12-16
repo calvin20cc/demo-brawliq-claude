@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # The cron workflows hold SUPABASE_SECRET_KEY and pin actions to commit SHAs; this keeps those
+  # pins (and the unpinned ones in ci.yml/lighthouse.yml) from going stale. One grouped PR a week.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+    open-pull-requests-limit: 3
