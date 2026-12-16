@@ -6,7 +6,7 @@
 export const DEFAULT_POST_SIGNIN_PATH = "/home";
 
 // Pages that require a signed-in user. /admin/* gating is Story 6.1, not here.
-export const PROTECTED_PREFIXES = ["/home", "/account"] as const;
+export const PROTECTED_PREFIXES = ["/home", "/follows", "/account"] as const;
 
 const MAX_NEXT_LENGTH = 2048;
 
@@ -26,10 +26,16 @@ function safeDecode(value: string): string {
   }
 }
 
-export function isProtectedPath(pathname: string): boolean {
-  // Next decodes the path when routing, so `/%68ome` reaches /home — match on the decoded form,
-  // with repeated slashes collapsed.
+// Next decodes the path when routing, so `/%68ome` reaches /home — match on the decoded form, with
+// repeated slashes collapsed and a trailing slash dropped. Shared by the proxy's protected-path
+// check and the nav's active-tab rule so the two can never disagree.
+export function normalizePathname(pathname: string): string {
   const path = safeDecode(pathname).replace(/\/{2,}/g, "/");
+  return path.length > 1 ? path.replace(/\/+$/, "") : path;
+}
+
+export function isProtectedPath(pathname: string): boolean {
+  const path = normalizePathname(pathname);
   return PROTECTED_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }
 

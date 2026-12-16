@@ -19,6 +19,9 @@ import {
 // client — callers get a discriminated result. A successful write revalidates `/home` (it lists
 // your follows; without this the client Router Cache would show a stale home after a toggle).
 // Fighter/fight/event pages are not revalidated: follow state is never in cached data.
+// `/follows` is deliberately NOT revalidated either (5.6 review): it is dynamic and next.config sets
+// no `staleTimes`, so it is fetched fresh on every visit — and revalidating it from a toggle made
+// the unfollowed row (and FollowButton's inline Undo) vanish immediately.
 
 export type FollowActionResult =
   | { ok: true }

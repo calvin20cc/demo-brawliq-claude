@@ -268,3 +268,10 @@ Story 1-8 additions were clean. All findings are in earlier-story code and surfa
 - **`settle()` in `app/home/sections.tsx` swallows Next prerender/dynamic signals** — needs `unstable_rethrow`; same pre-existing issue flagged for `getCurrentUserId`/`AuthControls`.
 - **`enrichFights` runs fighters and predictions sequentially** (could be `Promise.all`), and OR-of-IN fight lookups may want an index. Perf only; nothing measured.
 - **Deleted/banned user with a valid JWT sees "not following anyone"** instead of being signed out (`ensureUser:false` + RLS returns zero rows). Same root cause as the 5.3 deferral.
+
+## Deferred from: code review of 5-6-build-bottomtabbar-for-mobile-navigation (2026-12-15)
+
+- **Orphan follows still can't be removed from the UI** and count toward the 500 cap. `/follows` now only reports the count. Needs a cleanup Server Action (tracked since 5.4).
+- **`redirect()` inside a streamed Suspense child** (`FollowsContent`, `AccountContent`, `HomeContent`) can't change the 200 status; the proxy covers the normal signed-out case.
+- **`getFollowsList` runs its fighter/event/fight queries sequentially**, and fight/event URLs are built inline in `FollowsViewTemplate` and `HomeViewTemplate` instead of via a shared helper.
+- **Nav fallbacks show no active tab until hydration** on dynamic routes (brief flash); inherent to `usePathname` under `cacheComponents`.

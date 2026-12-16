@@ -28,11 +28,11 @@ describe("robots", () => {
     expect(rules!.disallow).toContain("/auth/");
   });
 
-  it("disallows the private per-user pages (/home, /account)", () => {
+  it("disallows the private per-user pages (/home, /follows, /account)", () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://brawliq.com");
     const result = robots();
     const rules = Array.isArray(result.rules) ? result.rules[0] : result.rules;
-    expect(rules!.disallow).toEqual(expect.arrayContaining(["/home", "/account"]));
+    expect(rules!.disallow).toEqual(expect.arrayContaining(["/home", "/follows", "/account"]));
   });
 
   it("points sitemap to /sitemap.xml under the site base URL", () => {

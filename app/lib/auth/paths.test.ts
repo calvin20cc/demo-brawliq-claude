@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { afterEach } from "vitest";
-import { DEFAULT_POST_SIGNIN_PATH, isProtectedPath, safeNextPath, siteOrigin } from "./paths";
+import {
+  DEFAULT_POST_SIGNIN_PATH,
+  isProtectedPath,
+  normalizePathname,
+  safeNextPath,
+  siteOrigin,
+} from "./paths";
 
 describe("safeNextPath", () => {
   it.each(["/", "/fighter/jon-jones", "/ufc/fighter/x?tab=stats&y=1", "/compare/ufc/a/b#section"])(
@@ -37,16 +43,40 @@ describe("safeNextPath", () => {
   });
 });
 
-describe("isProtectedPath", () => {
-  it.each(["/home", "/home/", "/account", "/account/delete", "/account/data-export"])(
-    "protects %s",
-    (p) => expect(isProtectedPath(p)).toBe(true)
-  );
+describe("normalizePathname", () => {
+  it.each([
+    ["/home", "/home"],
+    ["/home/", "/home"],
+    ["//home", "/home"],
+    ["/%68ome", "/home"],
+    ["/", "/"],
+    ["/a//b///", "/a/b"],
+    ["/%E0%A4%A", "/%E0%A4%A"],
+  ])("%s → %s", (input, out) => {
+    expect(normalizePathname(input)).toBe(out);
+  });
+});
 
-  it.each(["/", "/ufc/fighter/x", "/homepage", "/accounts", "/compare/ufc/a/b", "/auth/signin"])(
-    "does not protect %s",
-    (p) => expect(isProtectedPath(p)).toBe(false)
-  );
+describe("isProtectedPath", () => {
+  it.each([
+    "/home",
+    "/home/",
+    "/follows",
+    "/follows/",
+    "/account",
+    "/account/delete",
+    "/account/data-export",
+  ])("protects %s", (p) => expect(isProtectedPath(p)).toBe(true));
+
+  it.each([
+    "/",
+    "/ufc/fighter/x",
+    "/homepage",
+    "/follows-foo",
+    "/accounts",
+    "/compare/ufc/a/b",
+    "/auth/signin",
+  ])("does not protect %s", (p) => expect(isProtectedPath(p)).toBe(false));
 });
 
 describe("safeNextPath — auth loop and control chars", () => {

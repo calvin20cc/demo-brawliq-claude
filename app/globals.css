@@ -96,6 +96,30 @@
   --border: #e2dccd; /* not specified in UX-DR3; derived warm grey — confirm w/ design */
 }
 
+/* Mobile BottomTabBar (Story 5.6). One variable drives the bar height, the page's bottom padding and
+   the toast offset (app/layout.tsx). Below `lg` the bar is fixed, so keep focused elements and
+   anchor jumps from landing underneath it (WCAG 2.4.11 Focus Not Obscured). From `lg` the bar is
+   hidden: restore sonner's default toast offsets, which the layout overrides inline for mobile
+   (!important beats the inline custom properties). */
+:root {
+  --bottom-tab-bar-h: 3.5rem;
+}
+
+html {
+  scroll-padding-bottom: calc(var(--bottom-tab-bar-h) + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 1024px) {
+  html {
+    scroll-padding-bottom: 0;
+  }
+
+  [data-sonner-toaster] {
+    --offset-bottom: 24px !important;
+    --mobile-offset-bottom: 16px !important;
+  }
+}
+
 /* Visible 2px gold focus ring on all focusable elements [visual-design-foundation.md#Accessibility]. */
 @layer base {
   :focus-visible {

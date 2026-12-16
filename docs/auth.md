@@ -113,6 +113,50 @@ TopNav "Sign out"  ──►  Server Action signOut() → auth.signOut(), revali
 6. Follow an upcoming event → it appears under "This week" even if it is more than 7 days away.
 7. Signing in from the nav (no `next`) lands on `/home`.
 
+## Navigation (Story 5.6)
+
+Four primary destinations, defined once in `app/lib/nav/primaryNav.ts`: **Home** `/home`,
+**Explore** `/ufc/fighter`, **Follows** `/follows`, **Account** `/account`.
+
+- **Mobile (below `lg`):** `BottomTabBar` is fixed to the bottom of every page (icon + label, gold
+  line above the active icon, `aria-current="page"`). **Desktop (`lg` and up):** `SecondaryNav` is a
+  row under the TopNav with the same four links. The two swap at `lg` so no width is left without
+  navigation (the epic's "below `md`" would have left 768–1023px with none).
+- **Active tab** (`getActiveNavKey`): `/home` → Home, `/follows` → Follows, `/account` and
+  `/account/*` → Account, and Explore on the public browse pages (`/`, `/{league}/fighter|event|fight|calibration`,
+  `/compare/…`, `/search`). **Anything else (`/auth/*`, 404s, error pages) has no active tab**, so screen
+  readers never get a false "current page". Matching is exact-or-`prefix/` on the path normalised by
+  `normalizePathname` (shared with the proxy), so `/homepage` is not Home.
+- **Shown to everyone.** Both bars read no cookies (the layout stays static). A signed-out tap on
+  Home/Follows/Account goes through the proxy redirect to `/auth/signin?next=…` and returns to the tab.
+- **`usePathname` under `cacheComponents`** needs a `Suspense` boundary on dynamic routes, so each bar
+  is wrapped in `<Suspense>` in `app/layout.tsx` with a same-shaped fallback (no layout shift).
+- **Layout:** the bar height is one CSS variable, `--bottom-tab-bar-h` in `app/globals.css`. It drives the bar,
+  the page wrapper's bottom padding (plus the safe-area inset) below `lg`, the sonner `Toaster` offset and
+  `scroll-padding-bottom` (focused elements never land under the bar). From `lg` the bar is hidden and
+  `globals.css` restores sonner's default offsets. `app/layout.tsx` exports `viewportFit: "cover"` so
+  `env(safe-area-inset-bottom)` is real on notched iPhones.
+- **`/follows`** lists everything you follow, grouped by type, each row with the existing
+  `FollowButton`. Zero follows (or only orphans) shows the same empty state as `/home`; follows whose
+  target no longer exists are counted in a one-line notice, not listed. **`/account`** is minimal:
+  your email and **Sign out** (export/delete arrive with 5.8/5.9). Both are `noindex`, protected by
+  the proxy, disallowed in `robots.txt`, and not in the sitemap. Follow/unfollow revalidate
+  `/home` only: `/follows` is dynamic with no `staleTimes`, so it is fresh on every visit, and
+  revalidating it from a toggle would drop the row (and FollowButton's Undo) immediately.
+
+### Navigation manual checklist
+
+1. At a phone width (≤ 640px) the four-tab bar is visible on `/`, a fighter page and a fight page;
+   at ≥ 1024px it is gone and the secondary row appears under the top bar.
+2. Tapping each tab navigates; the gold line and highlight move to the current tab (Explore stays
+   active on fighter/event/fight pages).
+3. Scroll to the bottom of a long page: the last card/footer is fully visible above the bar.
+4. Trigger a toast (e.g. a sign-in error): it appears above the bar, not under it.
+5. Signed out, tap **Follows** → Google sign-in → you land on `/follows`.
+6. Signed in, `/follows` lists what you follow; unfollowing a row works; with none, the empty state.
+7. `/account` shows your email; **Sign out** signs you out.
+8. Tab through the bar with a keyboard: each link shows the gold focus ring.
+
 ## Supabase Redirect URLs
 
 `/auth/callback` must be allowed in Supabase Dashboard → Authentication → URL Configuration → **Redirect URLs**,
