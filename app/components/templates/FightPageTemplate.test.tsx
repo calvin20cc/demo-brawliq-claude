@@ -468,6 +468,18 @@ describe("FightPageTemplate", () => {
   });
 });
 
+describe("FightPageTemplate prediction_view marker (Story 5.10)", () => {
+  it("renders the hidden tracker marker only when a prediction exists, without changing visible output", () => {
+    const withPrediction = render(<FightPageTemplate data={DATA_WITH_PREDICTION} />);
+    expect(
+      withPrediction.container.querySelectorAll("span[hidden][aria-hidden='true']").length
+    ).toBe(1);
+    withPrediction.unmount();
+    const without = render(<FightPageTemplate data={DATA_SCHEDULED} />);
+    expect(without.container.querySelector("span[hidden][aria-hidden='true']")).toBeNull();
+  });
+});
+
 describe("FightPageTemplateSkeleton", () => {
   it("renders with aria-hidden on the article root", () => {
     const { container } = render(<FightPageTemplateSkeleton />);

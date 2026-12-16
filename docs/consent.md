@@ -37,16 +37,17 @@ geo-IP dependency.
 - `app/components/consent/AnalyticsGate.tsx` — **the only place** Vercel Analytics and browser Sentry
   start. It renders/initialises nothing until the visitor has decided **and** granted analytics.
 - `app/components/layout/SiteFooter.tsx` — the footer with **Manage cookies** (reopens the sheet,
-  pre-filled; focus returns to the button on close; Escape closes without saving). Story 5.10 adds the
-  Privacy / Terms links there.
+  pre-filled; focus returns to the button on close; Escape closes without saving). It also links to
+  `/privacy` and `/terms`; the cookie sheet links to `/privacy#cookies`.
 
 ## Rules for new code
 
 1. **Never** add a third-party script, SDK init or tracker anywhere else. Put it behind
    `useConsent()` (React) or `hasConsent("analytics" | "marketing")` (non-React) and render it from a
    gate like `AnalyticsGate`.
-2. Story 5.10's funnel events (`landing`, `prediction_view`, `account_created`, `first_follow`) must
-   check `hasConsent("analytics")` before sending.
+2. Funnel events (`landing`, `prediction_view`, `account_created`, `first_follow`, Story 5.10) go only
+   through `trackFunnelEvent` (`app/lib/analytics/events.ts`), which checks `hasConsent("analytics")`
+   and is the sole importer of Vercel's `track()`. See `docs/analytics.md`.
 3. Do **not** read the consent cookie in a Server Component or the proxy to decide what to render — it
    would make the whole app dynamic.
 4. Do **not** initialise the browser Sentry SDK at import time or from `instrumentation-client.ts`

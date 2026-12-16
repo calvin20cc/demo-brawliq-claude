@@ -32,9 +32,14 @@ describe("SiteFooter", () => {
     expect(button.className).toContain("min-h-[44px]");
   });
 
-  it("does not link to routes that don't exist yet (Privacy/Terms arrive in 5.10)", () => {
+  it("links to the Privacy Policy and the Terms (>=44px targets), alongside Manage cookies", () => {
     renderFooter();
-    expect(screen.queryAllByRole("link")).toHaveLength(0);
+    const links = screen.getAllByRole("link");
+    expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
+      ["Privacy", "/privacy"],
+      ["Terms", "/terms"],
+    ]);
+    for (const link of links) expect(link.className).toContain("min-h-[44px]");
   });
 
   it("clicking Manage cookies reopens the sheet, and closing returns focus to the button", () => {

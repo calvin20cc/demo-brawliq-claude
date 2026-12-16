@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { followTarget, unfollowTarget, type FollowActionResult } from "@/app/actions/follows";
+import { trackFunnelEvent } from "@/app/lib/analytics/events";
 import { MAX_FOLLOWS_PER_USER, type FollowTargetKind } from "@/app/lib/follows/constants";
 import { cn } from "@/app/lib/utils/cn";
 
@@ -93,6 +94,9 @@ export function FollowButton({
       }
 
       inFlight.current = false;
+      // Funnel (Story 5.10): the row is already written, so count the first follow even if the user
+      // navigated away mid-write — otherwise it could never fire (later follows have count > 0).
+      if (result.ok && next && result.firstFollow) trackFunnelEvent("first_follow");
       if (!mounted.current) return; // navigated away mid-write: nothing left to update
       setPending(false);
 

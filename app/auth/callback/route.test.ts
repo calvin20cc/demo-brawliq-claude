@@ -31,6 +31,47 @@ describe("GET /auth/callback", () => {
     expect(res.headers.get("location")).toBe("http://localhost:3000/ufc/fighter/jon-jones");
   });
 
+  describe("account_created flag (Story 5.10)", () => {
+    const user = (created: string, signedIn: string) => ({
+      data: { user: { created_at: created, last_sign_in_at: signedIn } },
+      error: null,
+    });
+
+    it("adds account_created=1 when the sign-in created the account, keeping next and its query", async () => {
+      mockExchange.mockResolvedValue(user("2026-12-15T10:00:00Z", "2026-12-15T10:00:01Z"));
+      const res = await call("?code=abc&next=%2Fufc%2Ffighter%2Fjon-jones%3Ftab%3Dstats");
+      expect(res.headers.get("location")).toBe(
+        "http://localhost:3000/ufc/fighter/jon-jones?tab=stats&account_created=1"
+      );
+    });
+
+    it("does not add it for a returning user", async () => {
+      mockExchange.mockResolvedValue(user("2026-01-01T10:00:00Z", "2026-12-15T10:00:00Z"));
+      const res = await call("?code=abc&next=/home");
+      expect(res.headers.get("location")).toBe("http://localhost:3000/home");
+    });
+
+    it("does not add it when the user data is missing or unparseable", async () => {
+      mockExchange.mockResolvedValue({ data: {}, error: null });
+      expect((await call("?code=abc&next=/home")).headers.get("location")).toBe(
+        "http://localhost:3000/home"
+      );
+      mockExchange.mockResolvedValue(user("nope", "also-nope"));
+      expect((await call("?code=abc&next=/home")).headers.get("location")).toBe(
+        "http://localhost:3000/home"
+      );
+    });
+
+    it("never adds it to a failure redirect", async () => {
+      mockExchange.mockResolvedValue({
+        ...user("2026-12-15T10:00:00Z", "2026-12-15T10:00:01Z"),
+        error: new Error("x"),
+      });
+      const res = await call("?code=abc");
+      expect(res.headers.get("location")).toBe("http://localhost:3000/?auth_error=1");
+    });
+  });
+
   it("falls back to the default path when next is missing", async () => {
     const res = await call("?code=abc");
     expect(res.headers.get("location")).toBe(`http://localhost:3000${DEFAULT_POST_SIGNIN_PATH}`);

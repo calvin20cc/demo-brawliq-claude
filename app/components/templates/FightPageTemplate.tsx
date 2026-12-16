@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 
+import { PredictionViewTracker } from "@/app/components/analytics/PredictionViewTracker";
 import { FighterAvatar, FighterAvatarSkeleton } from "@/app/components/atomic/FighterAvatar";
 import { CalibrationLine } from "@/app/components/atomic/CalibrationLine";
 import { FollowButtonFallback } from "@/app/components/atomic/FollowButtonFallback";
@@ -150,6 +151,9 @@ function FightHero({ data }: { data: FightPageData }) {
             favoredWon={favoredWon}
             {...(prediction ? (parseCalibrationBucket(prediction.calibrationBucket) ?? {}) : {})}
           />
+          {prediction !== null && (
+            <PredictionViewTracker confident={prediction.confident !== false} />
+          )}
           {prediction !== null && prediction.confident !== false && (
             <PredictionWhy text={prediction.oneLine} />
           )}

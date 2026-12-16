@@ -11,6 +11,8 @@ import { AccountDeletedToast } from "@/app/components/nav/AccountDeletedToast";
 import { AuthErrorToast } from "@/app/components/nav/AuthErrorToast";
 import { BottomTabBar, BottomTabBarFallback } from "@/app/components/nav/BottomTabBar";
 import { SecondaryNav, SecondaryNavFallback } from "@/app/components/nav/SecondaryNav";
+import { AccountCreatedTracker } from "@/app/components/analytics/AccountCreatedTracker";
+import { LandingTracker } from "@/app/components/analytics/LandingTracker";
 import { AnalyticsGate } from "@/app/components/consent/AnalyticsGate";
 import { CookieConsent } from "@/app/components/consent/CookieConsent";
 import { SiteFooter } from "@/app/components/layout/SiteFooter";
@@ -79,6 +81,13 @@ export default function RootLayout({
             </Suspense>
             <Suspense fallback={null}>
               <AccountDeletedToast />
+            </Suspense>
+            {/* Funnel trackers (Story 5.10) — render nothing; consent-gated inside trackFunnelEvent. */}
+            <Suspense fallback={null}>
+              <LandingTracker />
+            </Suspense>
+            <Suspense fallback={null}>
+              <AccountCreatedTracker />
             </Suspense>
             {/* Toasts sit above the mobile BottomTabBar (bar height + safe area + 1rem). Sonner
               switches to mobileOffset at 600px and below; between 600 and 1023px the bar is still

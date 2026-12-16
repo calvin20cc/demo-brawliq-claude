@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { getSitemapFighters } from "@/app/lib/db/queries/fighters";
 import { getSitemapEvents } from "@/app/lib/db/queries/events";
 import { getSitemapFights, getSitemapWeightClasses } from "@/app/lib/db/queries/fight";
+import { LEGAL, staticSitemapPaths } from "@/app/lib/legal/legal";
 
 // Google's hard limit per sitemap file. generateSitemaps splits the fighter
 // list into pages of this size; events/fights/weight-classes fit in one file each.
@@ -23,7 +24,15 @@ export async function generateSitemaps() {
   const fighterIds = Array.from({ length: fighterPageCount }, (_, i) => ({
     id: `fighters-${i}`,
   }));
-  return [...fighterIds, { id: "events-0" }, { id: "fights-0" }, { id: "weight-classes" }];
+  return [
+    ...fighterIds,
+    { id: "events-0" },
+    { id: "fights-0" },
+    { id: "weight-classes" },
+    // The policy pages only join the sitemap once the legal facts are real (Story 5.10); until then
+    // no empty /sitemap/static.xml is advertised.
+    ...(staticSitemapPaths().length > 0 ? [{ id: "static" }] : []),
+  ];
 }
 
 // In Next.js 16, `id` is a Promise<string> — must be awaited (breaking change
@@ -62,6 +71,16 @@ export default async function sitemap(props: {
       lastModified: f.updatedAt,
       changeFrequency: "weekly" as const,
       priority: 0.6,
+    }));
+  }
+
+  // /privacy and /terms — listed only once the legal facts are real (see app/lib/legal/legal.ts).
+  if (id === "static") {
+    return staticSitemapPaths().map((path) => ({
+      url: `${base}${path}`,
+      lastModified: LEGAL.lastUpdated,
+      changeFrequency: "yearly" as const,
+      priority: 0.3,
     }));
   }
 

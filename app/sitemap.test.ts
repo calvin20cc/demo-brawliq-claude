@@ -38,14 +38,16 @@ const WEIGHT_CLASS = { weightClass: "Light Heavyweight", leagueSlug: "ufc" };
 // ── generateSitemaps ──────────────────────────────────────────────────────────
 
 describe("generateSitemaps", () => {
-  it("returns fighters-0, events-0, fights-0, weight-classes for a small roster", async () => {
+  it("returns fighters-0, events-0, fights-0, weight-classes (and static only once the legal facts are ready)", async () => {
     vi.mocked(getSitemapFighters).mockResolvedValue([FIGHTER]);
     const ids = await generateSitemaps();
+    const { LEGAL_READY } = await import("@/app/lib/legal/legal");
     expect(ids).toEqual([
       { id: "fighters-0" },
       { id: "events-0" },
       { id: "fights-0" },
       { id: "weight-classes" },
+      ...(LEGAL_READY ? [{ id: "static" }] : []),
     ]);
   });
 
@@ -232,5 +234,19 @@ describe("sitemap — unknown section", () => {
   it("returns empty array for an unrecognized id", async () => {
     const result = await sitemap({ id: Promise.resolve("unknown-99") });
     expect(result).toHaveLength(0);
+  });
+});
+
+// ── static policy pages (Story 5.10) ──────────────────────────────────────────
+
+describe("sitemap — static (/privacy, /terms)", () => {
+  it("lists the policy pages only when the legal facts are real; an empty list while they are pending", async () => {
+    const { LEGAL_READY } = await import("@/app/lib/legal/legal");
+    const entries = await sitemap({ id: Promise.resolve("static") });
+    if (LEGAL_READY) {
+      expect(entries.map((e) => new URL(e.url).pathname)).toEqual(["/privacy", "/terms"]);
+    } else {
+      expect(entries).toEqual([]);
+    }
   });
 });

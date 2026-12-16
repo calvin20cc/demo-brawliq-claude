@@ -46,6 +46,14 @@ describe("DeleteAccountContent", () => {
     ]);
   });
 
+  it("links to the retention section of the Privacy Policy", async () => {
+    render(await DeleteAccountContent());
+    expect(screen.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute(
+      "href",
+      "/privacy#retention"
+    );
+  });
+
   it("points to the data export first and renders the destructive form", async () => {
     render(await DeleteAccountContent());
     expect(screen.getByRole("link", { name: "Export your data" })).toHaveAttribute(

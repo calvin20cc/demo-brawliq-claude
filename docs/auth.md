@@ -79,6 +79,9 @@ TopNav "Sign out"  ──►  Server Action signOut() → auth.signOut(), revali
   component, reads cookies) rendered inside `<Suspense>` with `FollowButtonFallback`, like `AuthControls`.
 - A successful write calls `revalidatePath("/home")` (Story 5.5); the entity pages are not revalidated (their cached
   data has no follow state).
+- `followTarget` may return `{ ok: true, firstFollow: true }` (a real insert by a user who currently has no follows; an unfollow-everything → re-follow can repeat it); it only
+  feeds the funnel's `first_follow` event. The auth callback likewise appends `?account_created=1` after a sign-in that
+  created the account. See `docs/analytics.md`.
 
 ### Follow manual checklist
 

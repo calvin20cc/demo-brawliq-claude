@@ -1,8 +1,9 @@
 import { StrictMode } from "react";
 import { act, render } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
+  track: vi.fn(),
   init: vi.fn(),
   close: vi.fn(() => Promise.resolve(true)),
   analyticsRenders: vi.fn(),
@@ -10,6 +11,7 @@ const m = vi.hoisted(() => ({
 }));
 
 vi.mock("@sentry/nextjs", () => ({ init: m.init, close: m.close }));
+vi.mock("@vercel/analytics", () => ({ track: m.track }));
 vi.mock("@vercel/analytics/next", () => ({
   Analytics: (props: { beforeSend?: (e: { type: string; url: string }) => unknown }) => {
     m.analyticsRenders();
@@ -22,6 +24,12 @@ import { CONSENT_COOKIE } from "@/app/lib/consent/consent";
 import { __resetConsentStoreForTests, setConsent } from "@/app/lib/consent/store";
 import { ConsentProvider } from "@/app/lib/consent/useConsent";
 import { closeSentryClient } from "@/app/lib/analytics/sentryClient";
+import {
+  __queuedFunnelEventsForTests,
+  clearFunnelEvents,
+  flushFunnelEvents,
+  trackFunnelEvent,
+} from "@/app/lib/analytics/events";
 
 import { AnalyticsGate } from "./AnalyticsGate";
 
@@ -177,6 +185,46 @@ describe("AnalyticsGate — withdrawal", () => {
     expect(Math.max(...m.init.mock.invocationCallOrder)).toBeGreaterThan(
       m.close.mock.invocationCallOrder.length ? Math.max(...m.close.mock.invocationCallOrder) : 0
     );
+  });
+});
+
+describe("AnalyticsGate — funnel event queue (Story 5.10)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    delete (window as unknown as { va?: unknown }).va;
+    clearFunnelEvents();
+  });
+
+  it("flushes queued events once the Analytics script is installed, then stops polling", async () => {
+    setConsent({ analytics: true, marketing: false });
+    vi.useFakeTimers();
+    trackFunnelEvent("first_follow");
+    renderGate();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(m.track).not.toHaveBeenCalled(); // script not installed yet → still queued
+
+    (window as unknown as { va?: unknown }).va = vi.fn();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(m.track).toHaveBeenCalledTimes(1);
+    expect(m.track).toHaveBeenCalledWith("first_follow", undefined);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("withdrawal empties the queue so nothing is sent later", async () => {
+    setConsent({ analytics: true, marketing: false });
+    renderGate();
+    trackFunnelEvent("first_follow");
+    expect(__queuedFunnelEventsForTests()).toBe(1);
+    await act(async () => setConsent({ analytics: false, marketing: false }));
+    // The gate itself emptied the queue (not a later flush call).
+    expect(__queuedFunnelEventsForTests()).toBe(0);
+    (window as unknown as { va?: unknown }).va = vi.fn();
+    expect(flushFunnelEvents()).toBe(true);
+    expect(m.track).not.toHaveBeenCalled();
   });
 });
 

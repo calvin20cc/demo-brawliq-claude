@@ -6,6 +6,7 @@ const m = vi.hoisted(() => ({
   followTarget: vi.fn(),
   unfollowTarget: vi.fn(),
   toastError: vi.fn(),
+  track: vi.fn(),
 }));
 
 vi.mock("@/app/actions/follows", () => ({
@@ -13,6 +14,7 @@ vi.mock("@/app/actions/follows", () => ({
   unfollowTarget: m.unfollowTarget,
 }));
 vi.mock("sonner", () => ({ toast: { error: m.toastError } }));
+vi.mock("@/app/lib/analytics/events", () => ({ trackFunnelEvent: m.track }));
 
 import { FollowButton, UNDO_WINDOW_MS } from "./FollowButton";
 import { FollowButtonFallback } from "./FollowButtonFallback";
@@ -143,6 +145,46 @@ describe("FollowButton — signed in", () => {
     fireEvent.click(screen.getByRole("button", { name: "Follow Jon Jones" }));
     await waitFor(() => expect(m.toastError).toHaveBeenCalled());
     expect(m.toastError.mock.calls[0]![0]).toMatch(/sign in/i);
+  });
+});
+
+describe("FollowButton — funnel event (Story 5.10)", () => {
+  it("fires first_follow only when the server reports firstFollow on a follow", async () => {
+    m.followTarget.mockResolvedValue({ ok: true, firstFollow: true });
+    renderButton();
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Follow Jon Jones" }))
+    );
+    expect(m.track).toHaveBeenCalledTimes(1);
+    expect(m.track).toHaveBeenCalledWith("first_follow");
+  });
+
+  it("still fires when the button unmounts while the first follow is in flight", async () => {
+    const d = deferred<{ ok: true; firstFollow: true }>();
+    m.followTarget.mockReturnValue(d.promise);
+    const { unmount } = renderButton();
+    fireEvent.click(screen.getByRole("button", { name: "Follow Jon Jones" }));
+    unmount();
+    await act(async () => d.resolve({ ok: true, firstFollow: true }));
+    expect(m.track).toHaveBeenCalledWith("first_follow");
+  });
+
+  it("does not fire for an ordinary follow, an unfollow, or a failure", async () => {
+    renderButton(); // { ok: true } — not a first follow
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Follow Jon Jones" }))
+    );
+    expect(m.track).not.toHaveBeenCalled();
+
+    m.unfollowTarget.mockResolvedValue({ ok: true, firstFollow: true }); // never trusted on unfollow
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Unfollow Jon Jones" }))
+    );
+    m.followTarget.mockResolvedValue({ ok: false, error: "failed" });
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Follow Jon Jones" }))
+    );
+    expect(m.track).not.toHaveBeenCalled();
   });
 });
 

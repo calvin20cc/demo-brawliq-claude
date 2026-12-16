@@ -35,7 +35,14 @@ export async function DeleteAccountContent() {
           </li>
         </ul>
         <p className="text-text-muted text-body-sm">
-          Want a copy of your data first?{" "}
+          See our{" "}
+          <Link
+            href="/privacy#retention"
+            className="text-brand-gold underline-offset-2 hover:underline"
+          >
+            Privacy Policy
+          </Link>{" "}
+          for how long data is kept. Want a copy of your data first?{" "}
           <Link
             href="/account/data-export"
             className="text-brand-gold underline-offset-2 hover:underline"

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/app/components/atomic/Button";
@@ -96,10 +97,16 @@ function ConsentSheet() {
           >
             Cookie preferences
           </h2>
-          {/* TODO(5.10): link to /privacy once that page exists — do not link to a 404 before then. */}
           <p id={introId} className="text-text-muted text-body-sm">
             We use cookies to keep you signed in and to understand how BrawlIQ is used. Everything
-            except the essentials is off until you choose.
+            except the essentials is off until you choose.{" "}
+            <Link
+              href="/privacy#cookies"
+              className="text-brand-gold underline-offset-2 hover:underline"
+            >
+              Read our cookie policy
+            </Link>
+            .
           </p>
         </div>
 

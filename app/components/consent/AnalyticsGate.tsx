@@ -3,8 +3,12 @@
 import { useEffect } from "react";
 import dynamic from "next/dynamic";
 
+import { clearFunnelEvents, flushFunnelEvents } from "@/app/lib/analytics/events";
 import { closeSentryClient, initSentryClient } from "@/app/lib/analytics/sentryClient";
 import { hasConsent, useConsent } from "@/app/lib/consent/useConsent";
+
+const FLUSH_INTERVAL_MS = 250;
+const FLUSH_MAX_ATTEMPTS = 80; // ~20s, then give up (script blocked/offline)
 
 // Loaded on demand (`ssr: false`): nothing from @vercel/analytics is even imported until the visitor
 // has granted analytics consent and this component first renders it.
@@ -29,6 +33,25 @@ export function AnalyticsGate() {
     return () => {
       void closeSentryClient();
     };
+  }, [analytics]);
+
+  // Funnel events (Story 5.10): Vercel's track() drops events until the Analytics script has
+  // installed window.va, so events sent earlier wait in a queue. Poll until the script is live,
+  // flush, and stop. Withdrawal empties the queue.
+  useEffect(() => {
+    if (!analytics) {
+      clearFunnelEvents();
+      return;
+    }
+    let attempts = 0;
+    const timer = setInterval(() => {
+      attempts += 1;
+      if (flushFunnelEvents() || attempts >= FLUSH_MAX_ATTEMPTS) {
+        // Flushed (window.va now exists, so later events send directly) or gave up.
+        clearInterval(timer);
+      }
+    }, FLUSH_INTERVAL_MS);
+    return () => clearInterval(timer);
   }, [analytics]);
 
   if (!analytics) return null;

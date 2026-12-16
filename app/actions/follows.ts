@@ -24,7 +24,7 @@ import {
 // the unfollowed row (and FollowButton's inline Undo) vanish immediately.
 
 export type FollowActionResult =
-  | { ok: true }
+  | { ok: true; firstFollow?: true }
   | { ok: false; error: "unauthenticated" | "invalid" | "not-found" | "limit" | "failed" };
 
 const inputSchema = z.object({
@@ -87,12 +87,23 @@ async function run(input: unknown, action: "follow" | "unfollow"): Promise<Follo
       if (!(await targetExists(tx, targetType, targetId))) {
         return { ok: false, error: "not-found" };
       }
-      if ((await countFollows(tx, userId)) >= MAX_FOLLOWS_PER_USER) {
+      const existing = await countFollows(tx, userId);
+      if (existing >= MAX_FOLLOWS_PER_USER) {
         return { ok: false, error: "limit" };
       }
       // The unique (user_id, target_type, target_id) index still backstops a duplicate.
-      await tx.insert(follows).values({ userId, targetType, targetId }).onConflictDoNothing();
-      return { ok: true };
+      const inserted = await tx
+        .insert(follows)
+        .values({ userId, targetType, targetId })
+        .onConflictDoNothing()
+        .returning({ id: follows.id });
+      // `firstFollow` feeds the funnel's `first_follow` event (Story 5.10): only a REAL insert by a
+      // user who currently has NO follows — never a repeat or a no-op. Known, accepted overcount: a
+      // user who unfollows everything and follows again has zero follows once more, so it can fire
+      // again (an "ever followed" history would need a stored column; see the 5.10 review).
+      return inserted.length === 1 && existing === 0
+        ? { ok: true, firstFollow: true }
+        : { ok: true };
     });
     if (result.ok) revalidateHome();
     return result;

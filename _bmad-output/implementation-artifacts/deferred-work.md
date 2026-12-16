@@ -297,3 +297,11 @@ Story 1-8 additions were clean. All findings are in earlier-story code and surfa
 - **"Inert" is an enumeration, not an invariant:** only `users`, `follows` and `data_export_requests` have the `deleted_at` guard. Any future user-scoped table must add it.
 - **Focus on a disabled trigger:** while the deletion is pending the trigger is disabled and focus falls to `<body>`; use `aria-disabled` to keep it focusable.
 - **Third-party processors (Sentry / Vercel Analytics)** aren't addressed on deletion and the page copy doesn't mention them — belongs in the privacy policy (Story 5.10).
+
+## Deferred from: code review of 5-10-build-privacy-and-terms-static-pages-funnel-tracking (2026-12-15)
+
+- **`account_created` can be forged via `?account_created=1`** by any consenting visitor (pollutes the metric only). A signed/one-time hand-off would fix it; disproportionate for now.
+- **`account_created` repeats on a re-sign-in within 60s of creation** — the 60s `created_at`/`last_sign_in_at` window is a heuristic.
+- **`landing` dedupe flag is written before delivery** — consent withdrawn or a blocked Analytics script loses `landing` for the rest of the session.
+- **Origin helper duplication:** `PolicyPageTemplate.siteBase()`, `robots.ts`, `sitemap.ts` each build the site origin (no validation, localhost fallback); consolidate onto one validated helper.
+- **Cookie sheet stays over `/privacy#cookies`** for an undecided visitor (non-modal, Escape no-op on first visit) — revisit with the 5.7 consent UX.

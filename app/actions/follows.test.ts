@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => {
   const revalidatePath = vi.fn();
-  const onConflictDoNothing = vi.fn();
+  const returning = vi.fn();
+  const onConflictDoNothing = vi.fn(() => ({ returning }));
   const values = vi.fn(() => ({ onConflictDoNothing }));
   const insert = vi.fn(() => ({ values }));
   const deleteWhere = vi.fn();
@@ -21,6 +22,7 @@ const m = vi.hoisted(() => {
     countFollows: vi.fn(),
     execute,
     onConflictDoNothing,
+    returning,
     values,
     insert,
     del,
@@ -56,7 +58,7 @@ beforeEach(() => {
   m.execute.mockResolvedValue([]);
   m.targetExists.mockResolvedValue(true);
   m.countFollows.mockResolvedValue(0);
-  m.onConflictDoNothing.mockResolvedValue(undefined);
+  m.returning.mockResolvedValue([{ id: "new-follow" }]);
   m.deleteWhere.mockResolvedValue(undefined);
 });
 
@@ -88,8 +90,30 @@ describe.each([
 });
 
 describe("followTarget", () => {
-  it("inserts the follow for the session user, idempotently", async () => {
+  it("flags firstFollow only for a real insert by a user with no prior follows", async () => {
+    await expect(followTarget(input)).resolves.toEqual({ ok: true, firstFollow: true });
+
+    m.countFollows.mockResolvedValue(1); // already follows something else
     await expect(followTarget(input)).resolves.toEqual({ ok: true });
+
+    m.countFollows.mockResolvedValue(0);
+    m.returning.mockResolvedValue([]); // conflict → nothing inserted (race / duplicate)
+    await expect(followTarget(input)).resolves.toEqual({ ok: true });
+  });
+
+  it("documented overcount: a user back at zero follows (unfollowed everything) is flagged again", async () => {
+    m.countFollows.mockResolvedValue(0);
+    await expect(followTarget(input)).resolves.toEqual({ ok: true, firstFollow: true });
+    await expect(followTarget(input)).resolves.toEqual({ ok: true, firstFollow: true });
+  });
+
+  it("an already-followed target never reports firstFollow", async () => {
+    m.hasFollow.mockResolvedValue(true);
+    await expect(followTarget(input)).resolves.toEqual({ ok: true });
+  });
+
+  it("inserts the follow for the session user, idempotently", async () => {
+    await expect(followTarget(input)).resolves.toEqual({ ok: true, firstFollow: true });
     expect(m.values).toHaveBeenCalledWith({
       userId: USER,
       targetType: "fighter",
@@ -151,7 +175,7 @@ describe("followTarget", () => {
   });
 
   it("maps a foreign-key violation (deleted/banned user) to unauthenticated", async () => {
-    m.onConflictDoNothing.mockRejectedValue(
+    m.returning.mockRejectedValue(
       Object.assign(new Error("fk"), {
         code: "23503",
         constraint_name: "follows_user_id_users_id_fk",
@@ -161,7 +185,7 @@ describe("followTarget", () => {
   });
 
   it("does NOT call an unrelated foreign-key violation 'unauthenticated'", async () => {
-    m.onConflictDoNothing.mockRejectedValue(
+    m.returning.mockRejectedValue(
       Object.assign(new Error("fk"), { code: "23503", constraint_name: "some_other_fk" })
     );
     await expect(followTarget(input)).resolves.toEqual({ ok: false, error: "failed" });
@@ -174,12 +198,12 @@ describe("followTarget", () => {
         constraint_name: "follows_user_id_users_id_fk",
       }),
     });
-    m.onConflictDoNothing.mockRejectedValue(wrapped);
+    m.returning.mockRejectedValue(wrapped);
     await expect(followTarget(input)).resolves.toEqual({ ok: false, error: "unauthenticated" });
   });
 
   it("never throws: unexpected errors become failed and are logged", async () => {
-    m.onConflictDoNothing.mockRejectedValue(new Error("boom"));
+    m.returning.mockRejectedValue(new Error("boom"));
     await expect(followTarget(input)).resolves.toEqual({ ok: false, error: "failed" });
     expect(console.error).toHaveBeenCalled();
   });
@@ -255,7 +279,7 @@ describe("revalidating /home", () => {
     [
       "a thrown error",
       async () => {
-        m.onConflictDoNothing.mockRejectedValue(new Error("boom"));
+        m.returning.mockRejectedValue(new Error("boom"));
         return followTarget(input);
       },
     ],
@@ -269,7 +293,7 @@ describe("revalidating /home", () => {
     m.revalidatePath.mockImplementation(() => {
       throw new Error("no request context");
     });
-    await expect(followTarget(input)).resolves.toEqual({ ok: true });
+    await expect(followTarget(input)).resolves.toEqual({ ok: true, firstFollow: true });
     expect(console.error).toHaveBeenCalled();
   });
 });

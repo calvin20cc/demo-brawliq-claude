@@ -27,6 +27,15 @@ describe("robots", () => {
     expect(rules!.disallow).toContain("/account");
   });
 
+  it("does NOT disallow the public policy pages /privacy and /terms", () => {
+    const result = robots();
+    const rules = Array.isArray(result.rules) ? result.rules[0] : result.rules;
+    const disallow = ([] as string[]).concat(rules!.disallow ?? []);
+    for (const path of ["/privacy", "/terms"]) {
+      expect(disallow.some((d) => path.startsWith(d))).toBe(false);
+    }
+  });
+
   it("disallows /auth/ to block crawlers from sign-in stub", () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://brawliq.com");
     const result = robots();

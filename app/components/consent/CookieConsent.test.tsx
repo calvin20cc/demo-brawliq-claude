@@ -128,6 +128,15 @@ describe("CookieConsent — first visit", () => {
   });
 });
 
+describe("CookieConsent — policy link (Story 5.10)", () => {
+  it("links to the cookie section of the Privacy Policy (a page that now exists)", () => {
+    renderConsent();
+    const link = screen.getByRole("link", { name: "Read our cookie policy" });
+    expect(link).toHaveAttribute("href", "/privacy#cookies");
+    expect(dialog()).toContainElement(link);
+  });
+});
+
 describe("CookieConsent — returning visitor", () => {
   it("shows nothing when a valid decision exists", () => {
     setStoredConsent(true, false);
