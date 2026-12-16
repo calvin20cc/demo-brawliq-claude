@@ -66,7 +66,8 @@ def get_prediction(
         .limit(1)
         .execute()
     )
-    rows = result.data or []
+    # supabase-py types `.data` as a loose JSON union; rows from PostgREST are dicts.
+    rows = cast(list[dict[str, Any]], result.data or [])
     if not rows:
         raise HTTPException(
             status_code=404,
@@ -170,5 +171,5 @@ def _fetch_fight_row_for_bucket(fight_id: UUID) -> dict[str, Any]:
         .maybe_single()
         .execute()
     )
-    data = result.data if result else None  # type: ignore[union-attr]
+    data = result.data if result else None
     return cast(dict[str, Any], data or {})

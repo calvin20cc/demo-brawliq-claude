@@ -9,6 +9,7 @@ and skipped without aborting the run (AR-resilience); the run is finalized
 from __future__ import annotations
 
 import argparse
+import contextlib
 from datetime import UTC, date, datetime, timedelta
 from typing import cast
 
@@ -143,14 +144,14 @@ def main(argv: list[str] | None = None) -> int:
             log.error("ingest_all_targets_failed", target_errors=target_errors)
     finally:
         try:
-            repo.finish_run(run_id, status=status, records_processed=records, error=error)
+            repo.finish_run(
+                run_id, status=status, records_processed=records, error=error
+            )
         except Exception as exc:
             log.error("ingest_finish_run_failed", error=repr(exc))
             sentry_sdk.capture_exception(exc)
-        try:
+        with contextlib.suppress(Exception):
             http_client.close()
-        except Exception:
-            pass
         if (
             status == "success"
             and records > 0

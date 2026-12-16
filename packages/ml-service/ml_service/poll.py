@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import structlog
@@ -54,7 +54,7 @@ async def _poll_batch(
             .limit(POLL_BATCH_SIZE)
             .execute()
         )
-        rows: list[dict[str, Any]] = result.data or []
+        rows = cast(list[dict[str, Any]], result.data or [])
     except Exception as exc:
         log.warning("poll_db_error", error=repr(exc))
         return last_processed_at

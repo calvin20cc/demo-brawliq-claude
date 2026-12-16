@@ -159,9 +159,7 @@ def parse_event(html: str) -> tuple[ParsedEvent, list[BoutRef]]:
     # The bout URL lives in `data-link` (old markup, absolute) or `data-href` (current
     # markup, site-relative).
     data_rows = [
-        row
-        for row in tree.css("tr.b-fight-details__table-row")
-        if _row_fight_href(row)
+        row for row in tree.css("tr.b-fight-details__table-row") if _row_fight_href(row)
     ]
     # Collect only the well-formed bout rows first, then number them densely.
     # Numbering off the pre-filter row count would leave gaps — and mislabel the
@@ -212,7 +210,7 @@ def parse_fighter(html: str, source_uid: str) -> ParsedFighter:
     for li in tree.css("li.b-list__box-list-item"):
         txt = " ".join(li.text(strip=True).split())
         if txt.startswith("STANCE:"):
-            value = txt[len("STANCE:"):].strip().lower() or None
+            value = txt[len("STANCE:") :].strip().lower() or None
             stance = value if value in ("orthodox", "southpaw", "switch") else None
             break
     return ParsedFighter(
@@ -303,13 +301,19 @@ def parse_fight(html: str) -> ParsedFight:
         raise ValueError("fight-details page is missing its two fighters")
 
     name_to_uid = {name: uid for uid, name, _ in fighters if name and uid}
-    winner_uid = next((uid or None for uid, _, status in fighters if status == "W"), None)
+    winner_uid = next(
+        (uid or None for uid, _, status in fighters if status == "W"), None
+    )
 
     meta = _fight_meta(tree)
     end_round = _parse_int(meta.get("Round", ""))
     method = meta.get("Method") or None
     fmt_match = _RNDFMT_RE.search(meta.get("Time format", ""))
-    scheduled_rounds = int(fmt_match.group(1)) if fmt_match else (end_round if end_round is not None else 3)
+    scheduled_rounds = (
+        int(fmt_match.group(1))
+        if fmt_match
+        else (end_round if end_round is not None else 3)
+    )
     weight_class = _text(tree.css_first("i.b-fight-details__fight-title"))
     weight_class = re.sub(r"\s*Bout$", "", weight_class).strip()
     # A non-empty fighter status (W/L/D/NC) indicates the bout produced a result

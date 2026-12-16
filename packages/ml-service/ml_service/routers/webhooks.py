@@ -13,7 +13,7 @@ import json
 import secrets
 import time
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import structlog
@@ -59,7 +59,10 @@ def _generate_and_store_prediction(
             .maybe_single()
             .execute()
         )
-        fight_data = fight_row_result.data if fight_row_result else None  # type: ignore[union-attr]
+        fight_data = cast(
+            dict[str, Any] | None,
+            fight_row_result.data if fight_row_result else None,
+        )
         weight_class = str((fight_data or {}).get("weight_class") or "")
         gender = "women" if "Women's" in weight_class else "men"
         bin_min = compute_bin_min(min(result.raw_probability, 0.9))

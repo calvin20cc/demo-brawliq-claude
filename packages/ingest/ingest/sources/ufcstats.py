@@ -99,7 +99,8 @@ class UFCStatsSource(IngestSource):
             raise ValueError(f"bout missing fighter ids: {bout.fight_url}")
         if bout.fighter_a_uid == bout.fighter_b_uid:
             raise ValueError(
-                f"bout has identical fighter uids ({bout.fighter_a_uid!r}): {bout.fight_url}"
+                f"bout has identical fighter uids ({bout.fighter_a_uid!r}): "
+                f"{bout.fight_url}"
             )
 
         written = 0

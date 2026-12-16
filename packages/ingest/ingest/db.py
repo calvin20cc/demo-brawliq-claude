@@ -108,7 +108,8 @@ class IngestRepository:
         )
         if not (res.data or []):
             raise RuntimeError(
-                f"finish_run: no ingest_runs row matched id={run_id!r}; row may have been deleted"
+                f"finish_run: no ingest_runs row matched id={run_id!r}; "
+                "row may have been deleted"
             )
 
     # ── fact upserts (AR11 natural keys) ─────────────────────────────────
@@ -163,7 +164,8 @@ class IngestRepository:
         resolved_weight_class = weight_class or parsed.weight_class
         if not resolved_weight_class:
             raise ValueError(
-                f"weight_class is required but both bout listing and fight page returned empty"
+                "weight_class is required but both bout listing and fight page "
+                "returned empty"
             )
         row = {
             "event_id": event_id,
@@ -213,7 +215,9 @@ class IngestRepository:
         ]
         if not payload:
             return 0
-        res = self._c.table("rounds").upsert(
-            payload, on_conflict="fight_id,fighter_id,round_number"
-        ).execute()
+        res = (
+            self._c.table("rounds")
+            .upsert(payload, on_conflict="fight_id,fighter_id,round_number")
+            .execute()
+        )
         return len(res.data or [])
