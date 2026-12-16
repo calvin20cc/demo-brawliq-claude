@@ -141,11 +141,18 @@ describe("migration journal", () => {
     expect(entry?.idx).toBe(11);
   });
 
-  it("gives 0011 a `when` newer than every other entry (drizzle-kit skips older ones)", () => {
+  it("gives 0011 a `when` newer than every EARLIER entry (drizzle-kit skips older ones)", () => {
     const entry = journal.entries.find((e) => e.tag === "0011_users_follows_rls")!;
     for (const other of journal.entries) {
-      if (other.tag !== entry.tag) expect(entry.when, other.tag).toBeGreaterThan(other.when);
+      if (other.idx < entry.idx) expect(entry.when, other.tag).toBeGreaterThan(other.when);
     }
+  });
+
+  it("registers 0012 as idx 12 with a `when` newer than 0011", () => {
+    const entry = journal.entries.find((e) => e.tag === "0012_data_export_requests");
+    const prev = journal.entries.find((e) => e.tag === "0011_users_follows_rls")!;
+    expect(entry?.idx).toBe(12);
+    expect(entry!.when).toBeGreaterThan(prev.when);
   });
 
   it("has a SQL file for every journal entry", () => {

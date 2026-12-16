@@ -2,6 +2,8 @@ import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
 
 import {
   auditLog,
+  dataExportRequests,
+  dataExportStatus,
   events,
   fighters,
   fights,
@@ -43,3 +45,8 @@ export type Follow = InferSelectModel<typeof follows>;
 export type NewFollow = InferInsertModel<typeof follows>;
 
 export type FollowTargetType = (typeof followTargetType.enumValues)[number];
+
+export type DataExportRequest = InferSelectModel<typeof dataExportRequests>;
+export type NewDataExportRequest = InferInsertModel<typeof dataExportRequests>;
+
+export type DataExportStatus = (typeof dataExportStatus.enumValues)[number];

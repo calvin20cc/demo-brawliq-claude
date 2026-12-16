@@ -139,7 +139,7 @@ Four primary destinations, defined once in `app/lib/nav/primaryNav.ts`: **Home**
 - **`/follows`** lists everything you follow, grouped by type, each row with the existing
   `FollowButton`. Zero follows (or only orphans) shows the same empty state as `/home`; follows whose
   target no longer exists are counted in a one-line notice, not listed. **`/account`** is minimal:
-  your email and **Sign out** (export/delete arrive with 5.8/5.9). Both are `noindex`, protected by
+  your email, a link to the data export (Story 5.8, see `docs/account-data.md`) and **Sign out** (account deletion arrives with 5.9). Both are `noindex`, protected by
   the proxy, disallowed in `robots.txt`, and not in the sitemap. Follow/unfollow revalidate
   `/home` only: `/follows` is dynamic with no `staleTimes`, so it is fresh on every visit, and
   revalidating it from a toggle would drop the row (and FollowButton's Undo) immediately.

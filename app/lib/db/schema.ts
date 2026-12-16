@@ -34,6 +34,7 @@ const baseColumns = {
 export const fightStatus = pgEnum("fight_status", ["scheduled", "completed", "cancelled"]);
 export const ingestStatus = pgEnum("ingest_status", ["running", "success", "failed"]);
 export const followTargetType = pgEnum("follow_target_type", ["fighter", "fight", "event"]);
+export const dataExportStatus = pgEnum("data_export_status", ["pending", "ready", "failed"]);
 
 // ── Dimension ───────────────────────────────────────────────────────────────
 // `leagues` IS the league dimension, so it carries no league_id/data_source.
@@ -319,4 +320,28 @@ export const follows = pgTable(
     // "My follows, newest first" for the Story 5.5 home view.
     index("idx_follows_user_id_created_at").on(t.userId, t.createdAt),
   ]
+);
+
+// One row per personal-data export request (Story 5.8). It is the "job" record AND the source of the
+// 1-per-24h rate limit: failed attempts do not count. RLS-protected like users/follows (policies in
+// the hand-authored 0012 migration): an owner can only READ their own rows — every write is done
+// server-side through the plain `db`, so a user can never edit `storage_path` / `expires_at` (which
+// the server uses to sign links). The export file lives in the private `data-exports` Storage bucket
+// at `<user_id>/<id>.json` (the page DERIVES that path; storage_path is informational); the signed
+// URL is NEVER stored (it is re-minted on render for the remaining lifetime).
+export const dataExportRequests = pgTable(
+  "data_export_requests",
+  {
+    ...baseColumns,
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    status: dataExportStatus("status").notNull().default("pending"),
+    storagePath: text("storage_path"),
+    bytes: integer("bytes"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    // Short, non-PII failure reason for operators.
+    error: text("error"),
+  },
+  (t) => [index("idx_data_export_requests_user_id_created_at").on(t.userId, t.createdAt)]
 );

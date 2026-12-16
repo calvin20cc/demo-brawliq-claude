@@ -282,3 +282,10 @@ Story 1-8 additions were clean. All findings are in earlier-story code and surfa
 - **No server-side consent log and no policy-version tie-in.** GDPR accountability and forced re-consent when a vendor/category is added both need a product/legal decision.
 - **Safari ITP caps JS-set cookies at 7 days**, so Safari visitors are re-asked weekly. Known browser limit.
 - **The sheet has no link to a privacy/cookie policy or named vendors.** Arrives with Story 5.10 (`/privacy`).
+
+## Deferred from: code review of 5-8-implement-account-data-export (2026-12-15)
+
+- **Expired export objects are never swept from Storage.** The signed link dies after 24h but the JSON (PII) stays until the user's next export or Story 5.9. Add a pg_cron / bucket-lifecycle sweep.
+- **Story 5.9 must take the `data_export:<userId>` advisory lock before deleting an account**, then call `deleteUserExports(userId)`, or an in-flight export can upload an orphan file after deletion. A valid JWT for a deleted auth user also currently yields a generic "failed".
+- **Failed export attempts aren't rate limited**, so a signed-in user could loop failures to drive repeated export work. Add a failure throttle if abused.
+- **Alternative delivery design:** a route handler that authenticates and 302-redirects to a freshly signed URL, keeping the bearer URL out of the RSC payload and page state. The on-page link was the agreed design.

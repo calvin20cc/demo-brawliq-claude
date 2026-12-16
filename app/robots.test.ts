@@ -21,6 +21,12 @@ describe("robots", () => {
     expect(rules!.disallow).toContain("/api/");
   });
 
+  it("disallows /account, which (prefix match) also covers /account/data-export", () => {
+    const result = robots();
+    const rules = Array.isArray(result.rules) ? result.rules[0] : result.rules;
+    expect(rules!.disallow).toContain("/account");
+  });
+
   it("disallows /auth/ to block crawlers from sign-in stub", () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://brawliq.com");
     const result = robots();

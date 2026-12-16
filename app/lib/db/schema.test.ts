@@ -31,6 +31,7 @@ const EXPECTED_TABLES = [
   "modelCalibration",
   "users",
   "follows",
+  "dataExportRequests",
 ] as const;
 
 const factTables = ["fighters", "events", "fights", "rounds"] as const;
@@ -123,6 +124,51 @@ describe("db schema", () => {
       ]);
       const recent = byName["idx_follows_user_id_created_at"];
       expect(recent?.columns.map((c: unknown) => (c as { name: string }).name)).toEqual([
+        "user_id",
+        "created_at",
+      ]);
+    });
+  });
+
+  describe("data export requests (Story 5.8)", () => {
+    it("data_export_status is a native enum (pending | ready | failed)", () => {
+      expect(schema.dataExportStatus.enumName).toBe("data_export_status");
+      expect(schema.dataExportStatus.enumValues).toEqual(["pending", "ready", "failed"]);
+    });
+
+    it("has the specced columns with pending as the default status", () => {
+      const cols = getTableColumns(schema.dataExportRequests);
+      expect(columnNames(schema.dataExportRequests)).toEqual(
+        expect.arrayContaining([
+          "user_id",
+          "status",
+          "storage_path",
+          "bytes",
+          "expires_at",
+          "error",
+        ])
+      );
+      expect(cols.userId.notNull).toBe(true);
+      expect(cols.status.notNull).toBe(true);
+      expect(cols.status.default).toBe("pending");
+      expect(cols.storagePath.notNull).toBe(false);
+      expect(cols.expiresAt.notNull).toBe(false);
+    });
+
+    it("user_id references users.id with ON DELETE CASCADE", () => {
+      const { foreignKeys } = getTableConfig(schema.dataExportRequests);
+      const fk = foreignKeys.find((f) => f.reference().columns.some((c) => c.name === "user_id"));
+      expect(fk).toBeDefined();
+      expect(fk!.onDelete).toBe("cascade");
+      expect(fk!.reference().foreignTable).toBe(schema.users);
+    });
+
+    it("has a (user_id, created_at) index for the rate-limit window", () => {
+      const { indexes } = getTableConfig(schema.dataExportRequests);
+      const idx = indexes
+        .map((i) => i.config)
+        .find((c) => c.name === "idx_data_export_requests_user_id_created_at");
+      expect(idx?.columns.map((c: unknown) => (c as { name: string }).name)).toEqual([
         "user_id",
         "created_at",
       ]);

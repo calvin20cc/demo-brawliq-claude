@@ -52,10 +52,15 @@ describe("AccountContent", () => {
     }
   );
 
-  it("does not link to export/delete routes that do not exist yet", async () => {
+  it("links to the data export page only (account deletion arrives with 5.9)", async () => {
     m.getClaims.mockResolvedValue({ data: { claims: { email: "fan@example.com" } } });
-    render(await AccountContent());
-    expect(screen.queryAllByRole("link")).toHaveLength(0);
+    const { container } = render(await AccountContent());
+    const links = screen.getAllByRole("link");
+    expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
+      ["Export your data", "/account/data-export"],
+    ]);
+    expect(links[0].className).toContain("min-h-[44px]");
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it.each([

@@ -33,6 +33,19 @@ export type UserContextTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 //
 // `options.ensureUser` (default true) can be set to false by READ-ONLY callers (e.g. rendering a
 // follow star on every page view) to skip that upsert write; anything that writes keeps the default.
+// Self-heals the `public.users` row (see above). Exported so server-only WRITE paths that run as
+// `postgres` (not through RLS) — e.g. the data-export claim — can guarantee the FK target exists.
+export async function ensureUserRow(tx: UserContextTx, userId: string): Promise<void> {
+  await tx.execute(sql`
+    insert into public.users (id, email, display_name)
+    select id, coalesce(email, ''),
+           coalesce(raw_user_meta_data ->> 'full_name', raw_user_meta_data ->> 'name')
+    from auth.users
+    where id = ${userId}::uuid
+    on conflict (id) do nothing
+  `);
+}
+
 export async function withUserContext<T>(
   userId: string,
   fn: (tx: UserContextTx) => Promise<T>,
@@ -46,14 +59,7 @@ export async function withUserContext<T>(
 
   return db.transaction(async (tx) => {
     if (ensureUser) {
-      await tx.execute(sql`
-        insert into public.users (id, email, display_name)
-        select id, coalesce(email, ''),
-               coalesce(raw_user_meta_data ->> 'full_name', raw_user_meta_data ->> 'name')
-        from auth.users
-        where id = ${userId}::uuid
-        on conflict (id) do nothing
-      `);
+      await ensureUserRow(tx, userId);
     }
     await tx.execute(
       sql`select set_config('request.jwt.claims', ${JSON.stringify({ sub: userId, role: "authenticated" })}, true)`

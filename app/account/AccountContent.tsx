@@ -1,11 +1,12 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { signOut } from "@/app/actions/auth";
-import { Button } from "@/app/components/atomic/Button";
+import { Button, buttonClasses } from "@/app/components/atomic/Button";
 import { createClient } from "@/app/lib/auth/server";
 
-// The per-user part of /account (Story 5.6 — deliberately minimal: who you are + sign out; data
-// export and deletion arrive with 5.8/5.9). Reads cookies, so the page renders it in <Suspense>.
+// The per-user part of /account (Story 5.6 — deliberately minimal: who you are, a link to the data
+// export (5.8) and sign out; account deletion arrives with 5.9). Reads cookies, so the page renders it in <Suspense>.
 // The claims source is the same one AuthControls uses.
 export async function AccountContent() {
   // "Signed in" and "has an email to display" are separate: an OAuth session can carry no email
@@ -37,6 +38,9 @@ export async function AccountContent() {
         </h2>
         {email ? <p className="text-text-muted text-body break-all">{email}</p> : null}
       </div>
+      <Link href="/account/data-export" className={`${buttonClasses("secondary")} w-fit`}>
+        Export your data
+      </Link>
       <form action={signOut}>
         <Button type="submit" variant="secondary">
           Sign out

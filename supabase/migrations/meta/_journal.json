@@ -85,6 +85,13 @@
       "when": 1793131336359,
       "tag": "0011_users_follows_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1793231336359,
+      "tag": "0012_data_export_requests",
+      "breakpoints": true
     }
   ]
 }
