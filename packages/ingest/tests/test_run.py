@@ -205,3 +205,91 @@ def test_run_finalizes_failed_on_systemic_error(
     run_row = db.tables["ingest_runs"][0]
     assert run_row["status"] == "failed"
     assert run_row["error"] is not None
+
+
+# ── cancelling fights that dropped off an event card (regression) ─────────────
+# Ingest only ever added/updated fights, so a fight announced and then scrapped or
+# replaced stayed 'scheduled' forever (46 stale fights in production). After a
+# fully-parsed event page, fights we still hold as scheduled that the page no longer
+# lists are cancelled.
+
+
+def _process_event(db: FakeDB, httpx_mock: HTTPXMock) -> str:
+    httpx_mock.add_callback(_route, is_reusable=True)
+    repo = IngestRepository(db)
+    client = build_http_client("UA")
+    try:
+        _ufcstats_source(client).process(
+            FetchTarget("http://ufcstats.com/event-details/abc", kind="event"), repo
+        )
+    finally:
+        client.close()
+    return str(db.tables["events"][0]["id"])
+
+
+def _stale_fight(event_id: str, n: int) -> dict[str, object]:
+    return {
+        "id": f"stale-{n}",
+        "event_id": event_id,
+        "fighter_a_id": f"ghost-a-{n}",
+        "fighter_b_id": f"ghost-b-{n}",
+        "status": "scheduled",
+    }
+
+
+def test_fights_no_longer_on_the_card_are_cancelled(httpx_mock: HTTPXMock) -> None:
+    db = FakeDB()
+    event_id = _process_event(db, httpx_mock)
+    listed = {f["id"]: f["status"] for f in db.tables["fights"]}
+    db.tables["fights"].append(_stale_fight(event_id, 1))
+
+    _process_event(db, httpx_mock)  # second pass: page unchanged, one fight dropped off
+
+    by_id = {f["id"]: f["status"] for f in db.tables["fights"]}
+    assert by_id["stale-1"] == "cancelled"
+    for fight_id, status in listed.items():  # everything the page lists is untouched
+        assert by_id[fight_id] == status
+
+
+def test_cancellation_is_skipped_when_the_page_looks_truncated(
+    httpx_mock: HTTPXMock,
+) -> None:
+    db = FakeDB()
+    event_id = _process_event(db, httpx_mock)
+    listed_count = len(db.tables["fights"])
+    # More vanished fights than the page still lists: far more likely a broken page.
+    for n in range(listed_count + 1):
+        db.tables["fights"].append(_stale_fight(event_id, n))
+
+    _process_event(db, httpx_mock)
+
+    assert all(
+        f["status"] == "scheduled"
+        for f in db.tables["fights"]
+        if str(f["id"]).startswith("stale-")
+    )
+
+
+def test_nothing_is_cancelled_when_a_bout_fails_to_parse(
+    httpx_mock: HTTPXMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = FakeDB()
+    event_id = _process_event(db, httpx_mock)
+    db.tables["fights"].append(_stale_fight(event_id, 1))
+
+    original = UFCStatsSource._process_bout
+    calls = {"n": 0}
+
+    def flaky(self: UFCStatsSource, *args: object, **kwargs: object) -> tuple[int, str]:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ValueError("malformed bout")
+        return original(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(UFCStatsSource, "_process_bout", flaky)
+    _process_event(db, httpx_mock)
+
+    stale = next(f for f in db.tables["fights"] if f["id"] == "stale-1")
+    assert (
+        stale["status"] == "scheduled"
+    )  # an incomplete read must never cancel a fight
