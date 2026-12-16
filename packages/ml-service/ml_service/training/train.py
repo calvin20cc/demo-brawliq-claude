@@ -41,10 +41,14 @@ log = structlog.get_logger(__name__)
 
 _LAUNCH_GATE_PP: float = 0.05
 _RANDOM_SEED: int = 42
+# Regularised on purpose: ~3.6k training fights is small, and the earlier
+# depth-4/300-tree setting fit noise (held-out log-loss 0.69 = a coin flip). Chosen by
+# rolling yearly folds (2022-2026) against the naive baseline.
 _XGBOOST_PARAMS: dict[str, Any] = {
-    "n_estimators": 300,
-    "max_depth": 4,
-    "learning_rate": 0.05,
+    "n_estimators": 200,
+    "max_depth": 3,
+    "learning_rate": 0.03,
+    "min_child_weight": 10,
     "subsample": 0.8,
     "colsample_bytree": 0.8,
     "random_state": _RANDOM_SEED,
@@ -160,11 +164,15 @@ def _build_feature_matrix(
     df: pd.DataFrame,
     retained_features: list[str],
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], list[str]]:
+    # Difference features only (A minus B). The raw A and B columns are redundant with
+    # them and let the model memorise which corner a fighter was listed in; with
+    # differences alone a swap of the two fighters is exactly a negation of the inputs
+    # (see _augment_antisymmetric).
     feature_cols: list[str] = []
     for key in retained_features:
-        for col in [key, f"b_{key}", f"fighter_a_minus_fighter_b_{key}"]:
-            if col in df.columns:
-                feature_cols.append(col)
+        col = f"fighter_a_minus_fighter_b_{key}"
+        if col in df.columns:
+            feature_cols.append(col)
 
     mask = df[feature_cols].notna().all(axis=1)
     n_dropped = int((~mask).sum())
@@ -185,6 +193,23 @@ def _naive_baseline_accuracy(df: pd.DataFrame) -> float:
 
 
 # ── Model training ────────────────────────────────────────────────────────────
+
+
+def _augment_antisymmetric(
+    X: npt.NDArray[np.float64],
+    y: npt.NDArray[np.float64],
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Add the mirror image of every fight: fighters swapped.
+
+    With A-minus-B difference features, seeing the fight from fighter B's side negates
+    every input and flips the label. Training on both teaches the model that P(A wins)
+    and P(B wins) are complementary, removing any corner-order bias. Training data
+    only — never the test set, which must stay real fights.
+    """
+    return (
+        np.vstack([X, -X]).astype(np.float64),
+        np.concatenate([y, 1.0 - y]).astype(np.float64),
+    )
 
 
 def _train_logistic(
@@ -522,10 +547,11 @@ def main(argv: list[str] | None = None) -> int:
         log.info("naive_baseline", accuracy=f"{naive_accuracy:.4f}")
 
         log.info("training_logistic_regression")
-        lr_pipeline = _train_logistic(X_train, y_train)
+        X_fit, y_fit = _augment_antisymmetric(X_train, y_train)
+        lr_pipeline = _train_logistic(X_fit, y_fit)
 
         log.info("training_xgboost")
-        xgb_model = _train_xgboost(X_train, y_train)
+        xgb_model = _train_xgboost(X_fit, y_fit)
 
         eval_lr = _evaluate(lr_pipeline, X_test, y_test, "Logistic Regression")
         eval_xgb = _evaluate(xgb_model, X_test, y_test, "XGBoost (primary)")

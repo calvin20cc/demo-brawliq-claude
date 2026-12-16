@@ -12,6 +12,7 @@ import pandas as pd
 import pytest  # noqa: F401
 
 from ml_service.training.train import (
+    _augment_antisymmetric,
     _build_feature_matrix,
     _chronological_split,
     _infer_gender,
@@ -161,15 +162,15 @@ def test_infer_gender_empty_string() -> None:
 def test_build_feature_matrix_correct_shape() -> None:
     df = _make_df(10)
     X, y, cols = _build_feature_matrix(df, ["win_pct"])
-    # 3 columns: win_pct, b_win_pct, fighter_a_minus_fighter_b_win_pct
-    assert X.shape == (10, 3)
+    # Difference features only: one column per retained feature.
+    assert X.shape == (10, 1)
     assert y.shape == (10,)
-    assert cols == ["win_pct", "b_win_pct", "fighter_a_minus_fighter_b_win_pct"]
+    assert cols == ["fighter_a_minus_fighter_b_win_pct"]
 
 
 def test_build_feature_matrix_drops_nan_rows() -> None:
     df = _make_df(10)
-    df.loc[0, "win_pct"] = float("nan")
+    df.loc[0, "fighter_a_minus_fighter_b_win_pct"] = float("nan")
     X, y, cols = _build_feature_matrix(df, ["win_pct"])
     assert X.shape[0] == 9
 
@@ -186,7 +187,30 @@ def test_build_feature_matrix_skips_missing_columns() -> None:
     # "missing_feat" has no corresponding columns in df
     X, y, cols = _build_feature_matrix(df, ["win_pct", "missing_feat"])
     assert "missing_feat" not in cols
-    assert X.shape[1] == 3  # only the win_pct trio
+    assert cols == ["fighter_a_minus_fighter_b_win_pct"]
+    assert X.shape[1] == 1
+
+
+# ── _augment_antisymmetric ───────────────────────────────────────────────────
+
+
+def test_augment_antisymmetric_adds_the_mirrored_fights() -> None:
+    X = np.array([[0.2, -1.0], [3.0, 0.5]], dtype=np.float64)
+    y = np.array([1.0, 0.0], dtype=np.float64)
+    X2, y2 = _augment_antisymmetric(X, y)
+    assert X2.shape == (4, 2)
+    assert X2[:2].tolist() == X.tolist()  # originals first, unchanged
+    assert X2[2:].tolist() == (-X).tolist()  # swapped fighters negate the differences
+    assert y2.tolist() == [1.0, 0.0, 0.0, 1.0]  # and flip the outcome
+
+
+def test_augment_antisymmetric_is_balanced_and_does_not_mutate_inputs() -> None:
+    X = np.array([[1.0], [2.0], [3.0]], dtype=np.float64)
+    y = np.array([1.0, 1.0, 1.0], dtype=np.float64)
+    X_before, y_before = X.copy(), y.copy()
+    _, y2 = _augment_antisymmetric(X, y)
+    assert y2.mean() == 0.5  # no corner-order bias possible, whatever the input labels
+    assert X.tolist() == X_before.tolist() and y.tolist() == y_before.tolist()
 
 
 # ── _reliability_diagram ─────────────────────────────────────────────────────
