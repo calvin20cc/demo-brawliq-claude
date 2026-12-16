@@ -126,7 +126,11 @@ class IngestSource(ABC):
         response = self._http.get(url)
         if is_challenge(response.text):
             self._log.info("anti_bot_challenge", url=url)
-            pass_challenge(self._http, url, response.text)
+            # Use the FINAL url (after redirects), not the requested one: ufcstats
+            # redirects http://ufcstats.com -> https://www.ufcstats.com, and a clearance
+            # POSTed to the pre-redirect host is redirected without setting the cookie,
+            # so the retry stays challenged.
+            pass_challenge(self._http, str(response.url), response.text)
             self._rate_limiter.wait()
             response = self._http.get(url)
             if is_challenge(response.text):

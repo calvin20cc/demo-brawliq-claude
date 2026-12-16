@@ -117,6 +117,44 @@ def test_fetch_solves_literal_target_challenge(
     assert digest.startswith(zeros)
 
 
+def test_clearance_is_posted_to_the_post_redirect_host(
+    httpx_mock: HTTPXMock, fake_storage: FakeStorage
+) -> None:
+    # Regression (2026-12-16): ufcstats redirects http://ufcstats.com ->
+    # https://www.ufcstats.com. The clearance POST went to the *requested* host, was
+    # redirected without setting the cookie, and the retry was challenged again
+    # ("still challenged after solving clearance"). It must go to the host the
+    # challenge page was actually served from.
+    start = "http://example.com/stats"
+    final = "https://www.example.com/stats"
+    httpx_mock.add_response(url=start, status_code=301, headers={"Location": final})
+    httpx_mock.add_response(
+        url=final, text=_literal_target_body("6c957e50c7e496a2", "00")
+    )
+    httpx_mock.add_response(
+        url="https://www.example.com/__c", method="POST", status_code=204
+    )
+    # The retry GET re-requests the original URL, which redirects again.
+    httpx_mock.add_response(url=start, status_code=301, headers={"Location": final})
+    httpx_mock.add_response(url=final, text="<html>real fight data</html>")
+
+    client = build_http_client("UA")
+    try:
+        source = ExampleSource(
+            http_client=client,
+            storage_client=fake_storage,
+            bucket="raw-scrapes",
+            rate_limiter=RateLimiter(1000),
+        )
+        doc = source.fetch_and_archive(FetchTarget(start))
+    finally:
+        client.close()
+
+    assert "real fight data" in doc.html
+    post = next(r for r in httpx_mock.get_requests() if r.method == "POST")
+    assert str(post.url) == "https://www.example.com/__c"
+
+
 def test_solve_nonce_rejects_nonpositive_difficulty() -> None:
     # Regression: difficulty 0 makes the target "" match every hash (n=0 always
     # "solves" it) — a scheme change must fail loudly, not post a junk clearance.
