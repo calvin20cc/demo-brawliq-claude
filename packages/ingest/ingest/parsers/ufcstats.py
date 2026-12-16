@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from datetime import UTC, datetime
+from urllib.parse import urljoin
 
 from selectolax.parser import HTMLParser, Node
 
@@ -21,6 +22,11 @@ from ..models import (
     ParsedFighter,
     ParsedRound,
 )
+
+# ufcstats now serves site-relative hrefs ("/event-details/<uid>"); they used to be
+# absolute ("http://ufcstats.com/event-details/<uid>"). Everything we FETCH must be
+# absolute, so resolve against this base — absolute URLs pass through unchanged.
+_BASE_URL = "http://ufcstats.com/"
 
 _UID_RE = re.compile(r"/(?:fighter|event|fight)-details/([0-9a-f]+)")
 _XOFY_RE = re.compile(r"(\d+)\s+of\s+(\d+)")
@@ -35,12 +41,21 @@ def slugify(text: str) -> str:
     return slug or "unknown"
 
 
+def absolute_url(href: str | None) -> str:
+    """Resolve a (possibly site-relative) UFCStats href to absolute ('' if none)."""
+    return urljoin(_BASE_URL, href) if href else ""
+
+
 def uid_from_url(url: str | None) -> str:
     """Extract the stable UFCStats hex id from a detail URL ('' if none)."""
     if not url:
         return ""
     match = _UID_RE.search(url)
     return match.group(1) if match else ""
+
+
+def _row_fight_href(row: Node) -> str | None:
+    return row.attributes.get("data-link") or row.attributes.get("data-href")
 
 
 def _text(node: Node | None) -> str:
@@ -100,7 +115,7 @@ def parse_events_list(html: str) -> list[EventLink]:
         location = _text(cols[-1]) if cols else None
         links.append(
             EventLink(
-                url=url,
+                url=absolute_url(url),
                 name=_text(anchor),
                 event_date=_parse_event_date(_text(date_el)) if date_el else None,
                 location=location or None,
@@ -126,17 +141,19 @@ def parse_event(html: str) -> tuple[ParsedEvent, list[BoutRef]]:
         slug=slugify(name), name=name, event_date=event_date, location=location
     )
 
+    # The bout URL lives in `data-link` (old markup, absolute) or `data-href` (current
+    # markup, site-relative).
     data_rows = [
         row
         for row in tree.css("tr.b-fight-details__table-row")
-        if row.attributes.get("data-link")
+        if _row_fight_href(row)
     ]
     # Collect only the well-formed bout rows first, then number them densely.
     # Numbering off the pre-filter row count would leave gaps — and mislabel the
     # main event — whenever a malformed row is skipped.
     valid: list[tuple[str, str | None, str | None, str | None]] = []
     for row in data_rows:
-        fight_url = row.attributes.get("data-link")
+        fight_url = _row_fight_href(row)
         cols = row.css("td.b-fight-details__table-col")
         if not fight_url or len(cols) < 7:
             continue
@@ -159,11 +176,11 @@ def parse_event(html: str) -> tuple[ParsedEvent, list[BoutRef]]:
     for index, (fight_url, a_url, b_url, weight_class) in enumerate(valid):
         bouts.append(
             BoutRef(
-                fight_url=fight_url,
+                fight_url=absolute_url(fight_url),
                 fighter_a_uid=uid_from_url(a_url),
-                fighter_a_url=a_url or "",
+                fighter_a_url=absolute_url(a_url),
                 fighter_b_uid=uid_from_url(b_url),
-                fighter_b_url=b_url or "",
+                fighter_b_url=absolute_url(b_url),
                 weight_class=weight_class,
                 bout_order=total - index,
             )
