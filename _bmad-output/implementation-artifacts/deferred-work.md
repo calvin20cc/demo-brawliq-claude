@@ -275,3 +275,10 @@ Story 1-8 additions were clean. All findings are in earlier-story code and surfa
 - **`redirect()` inside a streamed Suspense child** (`FollowsContent`, `AccountContent`, `HomeContent`) can't change the 200 status; the proxy covers the normal signed-out case.
 - **`getFollowsList` runs its fighter/event/fight queries sequentially**, and fight/event URLs are built inline in `FollowsViewTemplate` and `HomeViewTemplate` instead of via a shared helper.
 - **Nav fallbacks show no active tab until hydration** on dynamic routes (brief flash); inherent to `usePathname` under `cacheComponents`.
+
+## Deferred from: code review of 5-7-build-cookieconsent-analytics-initialization-gating (2026-12-15)
+
+- **Cross-tab consent sync only re-reads on `focus`/`visibilitychange`.** A withdrawal in a visible but unfocused window isn't applied until focus. Add a `BroadcastChannel` signal.
+- **No server-side consent log and no policy-version tie-in.** GDPR accountability and forced re-consent when a vendor/category is added both need a product/legal decision.
+- **Safari ITP caps JS-set cookies at 7 days**, so Safari visitors are re-asked weekly. Known browser limit.
+- **The sheet has no link to a privacy/cookie policy or named vendors.** Arrives with Story 5.10 (`/privacy`).

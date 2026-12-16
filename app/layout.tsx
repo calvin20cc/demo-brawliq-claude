@@ -10,6 +10,10 @@ import { AuthControlsFallback } from "@/app/components/nav/SignInLink";
 import { AuthErrorToast } from "@/app/components/nav/AuthErrorToast";
 import { BottomTabBar, BottomTabBarFallback } from "@/app/components/nav/BottomTabBar";
 import { SecondaryNav, SecondaryNavFallback } from "@/app/components/nav/SecondaryNav";
+import { AnalyticsGate } from "@/app/components/consent/AnalyticsGate";
+import { CookieConsent } from "@/app/components/consent/CookieConsent";
+import { SiteFooter } from "@/app/components/layout/SiteFooter";
+import { ConsentProvider } from "@/app/lib/consent/useConsent";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -56,44 +60,55 @@ export default function RootLayout({
     >
       <body className="bg-bg text-text font-sans min-h-full flex flex-col">
         <ThemeProvider>
-          <TopNav
-            authSlot={
-              <Suspense fallback={<AuthControlsFallback />}>
-                <AuthControls />
-              </Suspense>
-            }
-          />
-          {/* usePathname() under cacheComponents may need a Suspense boundary on dynamic routes; the
+          <ConsentProvider>
+            <TopNav
+              authSlot={
+                <Suspense fallback={<AuthControlsFallback />}>
+                  <AuthControls />
+                </Suspense>
+              }
+            />
+            {/* usePathname() under cacheComponents may need a Suspense boundary on dynamic routes; the
               fallbacks have the same shape as the real nav so nothing shifts. */}
-          <Suspense fallback={<SecondaryNavFallback />}>
-            <SecondaryNav />
-          </Suspense>
-          <Suspense fallback={null}>
-            <AuthErrorToast />
-          </Suspense>
-          {/* Toasts sit above the mobile BottomTabBar (bar height + safe area + 1rem). Sonner
+            <Suspense fallback={<SecondaryNavFallback />}>
+              <SecondaryNav />
+            </Suspense>
+            <Suspense fallback={null}>
+              <AuthErrorToast />
+            </Suspense>
+            {/* Toasts sit above the mobile BottomTabBar (bar height + safe area + 1rem). Sonner
               switches to mobileOffset at 600px and below; between 600 and 1023px the bar is still
               visible, so both are set. From `lg` the bar is gone and globals.css restores sonner's
               default offsets. */}
-          <Toaster
-            position="bottom-center"
-            theme="dark"
-            offset={{
-              bottom: "calc(var(--bottom-tab-bar-h) + 1rem + env(safe-area-inset-bottom))",
-            }}
-            mobileOffset={{
-              bottom: "calc(var(--bottom-tab-bar-h) + 1rem + env(safe-area-inset-bottom))",
-            }}
-          />
-          {/* Bottom padding below lg so the fixed BottomTabBar never covers the last content (the
-              bar height is the --bottom-tab-bar-h variable in globals.css). 5.7 CookieConsent is
-              also a bottom-sheet: stack it above this bar. */}
-          <div className="flex-1 flex flex-col pb-[calc(var(--bottom-tab-bar-h)+env(safe-area-inset-bottom))] lg:pb-0">
-            {children}
-          </div>
-          <Suspense fallback={<BottomTabBarFallback />}>
-            <BottomTabBar />
-          </Suspense>
+            <Toaster
+              position="bottom-center"
+              theme="dark"
+              offset={{
+                bottom:
+                  "calc(var(--bottom-tab-bar-h) + var(--consent-sheet-h) + 1rem + env(safe-area-inset-bottom))",
+              }}
+              mobileOffset={{
+                bottom:
+                  "calc(var(--bottom-tab-bar-h) + var(--consent-sheet-h) + 1rem + env(safe-area-inset-bottom))",
+              }}
+            />
+            {/* Bottom padding below lg so the fixed BottomTabBar never covers the last content (the
+              bar height is the --bottom-tab-bar-h variable in globals.css; --consent-sheet-h is the
+              live height of the CookieConsent sheet while it is visible, 0px otherwise). */}
+            <div className="flex-1 flex flex-col pb-[calc(var(--bottom-tab-bar-h)+var(--consent-sheet-h)+env(safe-area-inset-bottom))] lg:pb-[var(--consent-sheet-h)]">
+              {children}
+              {/* Inside the padded wrapper so the footer always clears the mobile tab bar. */}
+              <SiteFooter />
+            </div>
+            <Suspense fallback={<BottomTabBarFallback />}>
+              <BottomTabBar />
+            </Suspense>
+            {/* Consent (Story 5.7). The sheet is fixed above the tab bar (z-50); AnalyticsGate is the
+              only place Vercel Analytics / browser Sentry start, and only after analytics consent.
+              Neither reads cookies server-side, so the layout stays static. */}
+            <CookieConsent />
+            <AnalyticsGate />
+          </ConsentProvider>
         </ThemeProvider>
       </body>
     </html>

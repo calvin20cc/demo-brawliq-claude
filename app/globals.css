@@ -101,22 +101,28 @@
    anchor jumps from landing underneath it (WCAG 2.4.11 Focus Not Obscured). From `lg` the bar is
    hidden: restore sonner's default toast offsets, which the layout overrides inline for mobile
    (!important beats the inline custom properties). */
+/* --consent-sheet-h is the live height of the CookieConsent sheet (Story 5.7), published by the
+   component while it is visible; it adds to the page padding, toast offset and scroll-padding so the
+   fixed sheet never hides content. */
 :root {
   --bottom-tab-bar-h: 3.5rem;
+  --consent-sheet-h: 0px;
 }
 
 html {
-  scroll-padding-bottom: calc(var(--bottom-tab-bar-h) + env(safe-area-inset-bottom));
+  scroll-padding-bottom: calc(
+    var(--bottom-tab-bar-h) + var(--consent-sheet-h) + env(safe-area-inset-bottom)
+  );
 }
 
 @media (min-width: 1024px) {
   html {
-    scroll-padding-bottom: 0;
+    scroll-padding-bottom: var(--consent-sheet-h);
   }
 
   [data-sonner-toaster] {
-    --offset-bottom: 24px !important;
-    --mobile-offset-bottom: 16px !important;
+    --offset-bottom: calc(24px + var(--consent-sheet-h)) !important;
+    --mobile-offset-bottom: calc(16px + var(--consent-sheet-h)) !important;
   }
 }
 
