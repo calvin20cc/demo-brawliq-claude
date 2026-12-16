@@ -139,14 +139,17 @@ def _split_train_test(
 
 def _build_feature_matrix(
     df: pd.DataFrame,
-    retained_features: list[str],
+    feature_cols: list[str],
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], list[str], pd.DataFrame]:
-    """Build X, y arrays; return also the NaN-dropped subset df (aligned with X/y)."""
-    feature_cols: list[str] = []
-    for key in retained_features:
-        for col in [key, f"b_{key}", f"fighter_a_minus_fighter_b_{key}"]:
-            if col in df.columns:
-                feature_cols.append(col)
+    """Build X, y arrays; return also the NaN-dropped subset df (aligned with X/y).
+
+    ``feature_cols`` must be the exact columns, in order, the model was trained on (the
+    artifact metadata's ``feature_list``). Never re-derive them from the dataset schema:
+    that is how this drifted from train.py and fed the model the wrong layout.
+    """
+    missing = [c for c in feature_cols if c not in df.columns]
+    if missing:
+        raise ValueError(f"dataset is missing model feature columns: {missing}")
 
     mask = df[feature_cols].notna().all(axis=1)
     n_dropped = int((~mask).sum())
@@ -401,16 +404,12 @@ def main(argv: list[str] | None = None) -> int:
         df, dataset_manifest = _load_dataset(
             dataset_run_id, settings.ml_dataset_output_dir
         )
-        retained_features: list[str] = cast(
-            list[str], dataset_manifest["feature_schema"]
-        )
+        feature_cols: list[str] = cast(list[str], metadata["feature_list"])
 
         train_df, test_df = _split_train_test(df, train_cutoff)
         log.info("dataset_split", n_train=len(train_df), n_test=len(test_df))
 
-        X_test, y_test, _, test_df_clean = _build_feature_matrix(
-            test_df, retained_features
-        )
+        X_test, y_test, _, test_df_clean = _build_feature_matrix(test_df, feature_cols)
 
         y_prob: npt.NDArray[np.float64] = np.asarray(
             model.predict_proba(X_test)[:, 1], dtype=np.float64

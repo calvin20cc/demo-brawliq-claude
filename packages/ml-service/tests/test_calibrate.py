@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -281,3 +282,87 @@ def test_write_calibration_rows_calls_insert() -> None:
     assert call_args[0]["weight_class"] == "Welterweight"
     assert call_args[0]["gender"] == "men"
     assert call_args[0]["sample_size"] == 30
+
+
+# ── main(): calibrates with the model's own feature_list (regression) ────────
+# calibrate once re-derived the feature columns from the dataset schema (raw A, raw B
+# and difference columns) while train.py had moved to difference-only features, so the
+# model got the wrong number of inputs and every calibration run failed. It must use
+# the artifact's feature_list.
+
+
+def test_build_feature_matrix_uses_exactly_the_given_columns() -> None:
+    from ml_service.training.calibrate import _build_feature_matrix
+
+    df = _make_df(10)
+    df["fighter_a_minus_fighter_b_win_pct"] = np.linspace(-1, 1, 10)
+    X, y, cols, subset = _build_feature_matrix(
+        df, ["fighter_a_minus_fighter_b_win_pct"]
+    )
+    assert cols == ["fighter_a_minus_fighter_b_win_pct"]
+    assert X.shape == (10, 1)  # not the raw win_pct / b_win_pct columns
+    assert len(subset) == 10 and y.shape == (10,)
+
+
+def test_build_feature_matrix_rejects_a_missing_model_column() -> None:
+    from ml_service.training.calibrate import _build_feature_matrix
+
+    with pytest.raises(ValueError, match="missing model feature columns"):
+        _build_feature_matrix(_make_df(5), ["fighter_a_minus_fighter_b_win_pct"])
+
+
+def test_main_calibrates_a_difference_only_model(tmp_path: Any) -> None:
+    import json
+
+    import joblib
+    from xgboost import XGBClassifier
+
+    from ml_service.training.calibrate import main
+
+    rng = np.random.default_rng(1)
+    n = 400
+    d = rng.normal(size=n)
+    df = pd.DataFrame(
+        {
+            "fight_id": [str(i) for i in range(n)],
+            "event_date": ["2022-06-01"] * (n // 2) + ["2024-06-01"] * (n // 2),
+            "weight_class": ["Welterweight"] * n,
+            "label": (d + rng.normal(scale=1.5, size=n) > 0).astype(float),
+            "win_pct": rng.uniform(0, 1, n),
+            "b_win_pct": rng.uniform(0, 1, n),
+            "fighter_a_minus_fighter_b_win_pct": d,
+        }
+    )
+    ds_dir, art_dir, report_dir = tmp_path / "ds", tmp_path / "art", tmp_path / "rep"
+    for p in (ds_dir, art_dir, report_dir):
+        p.mkdir()
+    df.to_parquet(ds_dir / "ds1.parquet")
+    (ds_dir / "ds1_manifest.json").write_text(
+        json.dumps({"feature_schema": ["win_pct"]})
+    )
+
+    cols = ["fighter_a_minus_fighter_b_win_pct"]
+    model = XGBClassifier(n_estimators=20, max_depth=2, verbosity=0).fit(
+        df[cols].to_numpy(), df["label"].to_numpy()
+    )
+    joblib.dump(model, art_dir / "predictor-run1.joblib")
+    (art_dir / "predictor-run1.metadata.json").write_text(
+        json.dumps(
+            {
+                "feature_list": cols,
+                "dataset_manifest_reference": "ds1",
+                "training_config": {"train_cutoff": "2024-01-01"},
+            }
+        )
+    )
+    settings = MagicMock()
+    settings.ml_dataset_output_dir = str(ds_dir)
+    settings.ml_model_artifact_dir = str(art_dir)
+    settings.ml_model_storage_bucket = "model-artifacts"
+
+    with (
+        patch("ml_service.training.calibrate.get_settings", return_value=settings),
+        patch("ml_service.training.calibrate.init_observability"),
+        patch("ml_service.training.calibrate._REPORT_SUBDIR", str(report_dir)),
+    ):
+        assert main(["--model", "run1", "--no-upload"]) == 0

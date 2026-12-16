@@ -41,6 +41,7 @@ train-and-publish:
 		--run-id $(__RUN_ID)
 	uv run python -m ml_service.training.train \
 		--dataset $(__RUN_ID) \
+		--run-id $(__RUN_ID) \
 		$(NO_UPLOAD)
 	uv run python -m ml_service.training.calibrate \
 		--model $(__RUN_ID) \
