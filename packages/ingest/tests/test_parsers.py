@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from ingest.parsers.ufcstats import (
+    absolute_url,
     parse_event,
     parse_events_list,
     parse_fight,
@@ -205,3 +206,56 @@ def test_parse_event_reads_data_href_bout_rows() -> None:
     _, bouts = parse_event(live)
     assert len(bouts) == len(original) > 0
     assert bouts == original
+
+
+# ── off-host links are never followed (security review, 2026-12-16) ───────────
+# The parsed HTML is untrusted and the extracted URLs are fetched, so a link that points
+# anywhere but ufcstats.com must be dropped instead of becoming a fetch target (SSRF).
+
+
+@pytest.mark.parametrize(
+    "href",
+    [
+        "http://evil.example/event-details/0123456789abcdef",
+        "https://evil.example/x",
+        "//evil.example/event-details/0123456789abcdef",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://ufcstats.com.evil.example/event-details/0123456789abcdef",
+        "ftp://ufcstats.com/event-details/0123456789abcdef",
+        "javascript:alert(1)",
+        "",
+    ],
+)
+def test_absolute_url_rejects_off_host_links(href: str) -> None:
+    assert absolute_url(href) == ""
+
+
+@pytest.mark.parametrize(
+    "href",
+    [
+        "/event-details/0123456789abcdef",
+        "event-details/0123456789abcdef",
+        "http://ufcstats.com/event-details/0123456789abcdef",
+        "https://www.ufcstats.com/event-details/0123456789abcdef",
+    ],
+)
+def test_absolute_url_keeps_ufcstats_links(href: str) -> None:
+    out = absolute_url(href)
+    assert out.endswith("/event-details/0123456789abcdef")
+    assert out.startswith(("http://ufcstats.com/", "https://www.ufcstats.com/"))
+
+
+def test_parse_events_list_drops_off_host_rows() -> None:
+    html = fixture("events_list.html")
+    evil = html.replace(
+        "http://ufcstats.com/event-details/", "http://evil.example/event-details/"
+    )
+    assert len(parse_events_list(evil)) == 0 < len(parse_events_list(html))
+
+
+def test_parse_event_drops_off_host_bout_rows() -> None:
+    html = fixture("event_detail.html")
+    evil = html.replace(
+        'data-link="http://ufcstats.com/', 'data-link="http://evil.example/'
+    )
+    assert len(parse_event(evil)[1]) == 0 < len(parse_event(html)[1])

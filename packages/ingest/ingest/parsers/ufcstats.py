@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from datetime import UTC, datetime
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from selectolax.parser import HTMLParser, Node
 
@@ -42,8 +42,22 @@ def slugify(text: str) -> str:
 
 
 def absolute_url(href: str | None) -> str:
-    """Resolve a (possibly site-relative) UFCStats href to absolute ('' if none)."""
-    return urljoin(_BASE_URL, href) if href else ""
+    """Resolve a UFCStats href to an absolute http(s) URL on ufcstats.com.
+
+    Returns '' for a missing href AND for anything that resolves off-host (an absolute
+    URL or protocol-relative ``//host/..`` pointing elsewhere, another scheme): the
+    parsed HTML is untrusted input and these URLs are fetched, so never follow it to
+    another host.
+    """
+    if not href:
+        return ""
+    resolved = urljoin(_BASE_URL, href.strip())
+    parts = urlsplit(resolved)
+    host = (parts.hostname or "").lower()
+    on_site = host == "ufcstats.com" or host.endswith(".ufcstats.com")
+    if parts.scheme not in ("http", "https") or not on_site:
+        return ""
+    return resolved
 
 
 def uid_from_url(url: str | None) -> str:
@@ -107,15 +121,16 @@ def parse_events_list(html: str) -> list[EventLink]:
     selector = "tr.b-statistics__table-row, tr.b-statistics__table-row_type_first"
     for row in tree.css(selector):
         anchor = row.css_first("a.b-link")
-        url = anchor.attributes.get("href") if anchor is not None else None
-        if not url:  # header / spacer rows have no event link
+        href = anchor.attributes.get("href") if anchor is not None else None
+        url = absolute_url(href)
+        if not url:  # header / spacer rows, or a link that is not on ufcstats.com
             continue
         date_el = row.css_first("span.b-statistics__date")
         cols = row.css("td.b-statistics__table-col")
         location = _text(cols[-1]) if cols else None
         links.append(
             EventLink(
-                url=absolute_url(url),
+                url=url,
                 name=_text(anchor),
                 event_date=_parse_event_date(_text(date_el)) if date_el else None,
                 location=location or None,
@@ -153,7 +168,7 @@ def parse_event(html: str) -> tuple[ParsedEvent, list[BoutRef]]:
     # main event — whenever a malformed row is skipped.
     valid: list[tuple[str, str | None, str | None, str | None]] = []
     for row in data_rows:
-        fight_url = _row_fight_href(row)
+        fight_url = absolute_url(_row_fight_href(row))
         cols = row.css("td.b-fight-details__table-col")
         if not fight_url or len(cols) < 7:
             continue
@@ -176,7 +191,7 @@ def parse_event(html: str) -> tuple[ParsedEvent, list[BoutRef]]:
     for index, (fight_url, a_url, b_url, weight_class) in enumerate(valid):
         bouts.append(
             BoutRef(
-                fight_url=absolute_url(fight_url),
+                fight_url=fight_url,
                 fighter_a_uid=uid_from_url(a_url),
                 fighter_a_url=absolute_url(a_url),
                 fighter_b_uid=uid_from_url(b_url),
