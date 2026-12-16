@@ -159,9 +159,7 @@ def parse_event(html: str) -> tuple[ParsedEvent, list[BoutRef]]:
     # The bout URL lives in `data-link` (old markup, absolute) or `data-href` (current
     # markup, site-relative).
     data_rows = [
-        row
-        for row in tree.css("tr.b-fight-details__table-row")
-        if _row_fight_href(row)
+        row for row in tree.css("tr.b-fight-details__table-row") if _row_fight_href(row)
     ]
     # Collect only the well-formed bout rows first, then number them densely.
     # Numbering off the pre-filter row count would leave gaps — and mislabel the
