@@ -6,10 +6,15 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.19 /uv /usr/local/bin/uv
 
 WORKDIR /app
 
-# Install dependencies first (layer-cached) then the package itself.
-COPY pyproject.toml README.md ./
+# Install EXACTLY the versions in uv.lock (not "latest from PyPI"). The published model is a
+# pickle: loading it under a different scikit-learn/xgboost than it was trained with can give
+# invalid results (sklearn warns InconsistentVersionWarning), so the image must match the
+# environment training ran in. Dependencies first (layer-cached), then the package.
+COPY pyproject.toml uv.lock README.md ./
+RUN uv sync --frozen --no-dev --no-install-project
 COPY ml_service ./ml_service
-RUN uv pip install --system --no-cache .
+RUN uv sync --frozen --no-dev
+ENV PATH="/app/.venv/bin:$PATH"
 
 # Run as non-root user.
 RUN useradd --create-home appuser

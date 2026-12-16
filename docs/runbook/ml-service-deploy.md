@@ -43,6 +43,13 @@ npx @railway/cli domain                          # public URL
 curl https://<domain>/health                     # {"status":"ok","service":"ml-service"}
 ```
 
+The image installs the exact versions in `uv.lock`. Keep it that way: the published model is a pickle, and
+loading it under a different scikit-learn/xgboost than it was trained with gives invalid results
+(sklearn logs `InconsistentVersionWarning`). If you upgrade dependencies, retrain and republish.
+
+The poll loop does not need a public URL, so none has to be generated; add one (`railway domain`) only
+if something needs to call `/v1/*`.
+
 `railway.toml` sets the Dockerfile builder, the `/health` check (180 s: the model is downloaded at
 startup) and restart-on-failure. The container listens on Railway's `$PORT`.
 
