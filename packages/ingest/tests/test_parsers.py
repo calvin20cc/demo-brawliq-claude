@@ -160,3 +160,48 @@ def test_parsers_handle_malformed_without_crashing(html: str) -> None:
     # a fight page with no fighters is a hard error the caller skips per-bout
     with pytest.raises(ValueError, match="two fighters"):
         parse_fight(html)
+
+
+# ── site-relative hrefs (regression, 2026-12-16) ─────────────────────────────
+# ufcstats switched its markup from absolute hrefs
+# ("http://ufcstats.com/event-details/<uid>") to site-relative ones
+# ("/event-details/<uid>"). The parsers handed those straight to the HTTP client, so
+# every target failed with "unknown url type" and the daily ingest processed 0 records
+# while still reporting success. Everything we fetch must be absolute.
+
+
+def _relative(html: str) -> str:
+    """The same page as the live site serves it now: hrefs without the scheme/host."""
+    return html.replace("http://ufcstats.com", "")
+
+
+def test_parse_events_list_resolves_relative_hrefs() -> None:
+    html = fixture("events_list.html")
+    assert 'href="/event-details/' in _relative(html)
+    relative = parse_events_list(_relative(html))
+    assert [e.url for e in relative] == [e.url for e in parse_events_list(html)]
+    assert all(e.url.startswith("http://ufcstats.com/event-details/") for e in relative)
+
+
+def test_parse_event_resolves_relative_hrefs() -> None:
+    html = fixture("event_detail.html")
+    _, original = parse_event(html)
+    _, relative = parse_event(_relative(html))
+    assert len(relative) == len(original) > 0
+    for rel, orig in zip(relative, original, strict=True):
+        assert rel == orig
+        assert rel.fight_url.startswith("http://ufcstats.com/fight-details/")
+        assert rel.fighter_a_url.startswith("http://ufcstats.com/fighter-details/")
+        assert rel.fighter_b_url.startswith("http://ufcstats.com/fighter-details/")
+
+
+def test_parse_event_reads_data_href_bout_rows() -> None:
+    # Live markup now puts the bout URL in `data-href` (site-relative) instead of
+    # `data-link` (absolute); a parser that only knew `data-link` found zero bouts.
+    html = fixture("event_detail.html")
+    _, original = parse_event(html)
+    live = _relative(html).replace("data-link=", "data-href=")
+    assert "data-link=" not in live
+    _, bouts = parse_event(live)
+    assert len(bouts) == len(original) > 0
+    assert bouts == original
