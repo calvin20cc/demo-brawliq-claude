@@ -148,6 +148,57 @@ class IngestRepository:
         )
         return _first_id(res)
 
+    def find_renamed_event(
+        self,
+        *,
+        league_id: str,
+        event_date: datetime | None,
+        new_slug: str,
+        fighter_pairs: set[frozenset[str]],
+    ) -> str | None:
+        """Id of an existing event that is the same card as one now named ``new_slug``.
+
+        Events are keyed by a name-derived slug, so when ufcstats renames an event (e.g.
+        the headliner changes) a plain upsert creates a second event and strands the
+        first with its fights still 'scheduled'. The same event has the same date and at
+        least one identical matchup (two different events never share a bout). Returns
+        None when there is no such event, when ``new_slug`` already exists (nothing to
+        rename), or when several events qualify (ambiguous: never guess).
+        """
+        if event_date is None or not fighter_pairs:
+            return None
+        res = (
+            self._c.table("events")
+            .select("id, slug")
+            .eq("league_id", league_id)
+            .eq("event_date", event_date.isoformat())
+            .execute()
+        )
+        rows = cast(list[dict[str, Any]], res.data or [])
+        if any(str(r["slug"]) == new_slug for r in rows):
+            return None
+        matches: list[str] = []
+        for row in rows:
+            fres = (
+                self._c.table("fights")
+                .select("fighter_a_id, fighter_b_id")
+                .eq("event_id", str(row["id"]))
+                .execute()
+            )
+            fights = cast(list[dict[str, Any]], fres.data or [])
+            shared = any(
+                frozenset((str(f["fighter_a_id"]), str(f["fighter_b_id"])))
+                in fighter_pairs
+                for f in fights
+            )
+            if shared:
+                matches.append(str(row["id"]))
+        return matches[0] if len(matches) == 1 else None
+
+    def rename_event(self, event_id: str, new_slug: str) -> None:
+        """Re-key an event to ``new_slug``; the row (and what references it) is kept."""
+        self._c.table("events").update({"slug": new_slug}).eq("id", event_id).execute()
+
     def upsert_fight(
         self,
         parsed: ParsedFight,

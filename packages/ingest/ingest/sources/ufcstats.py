@@ -68,10 +68,27 @@ class UFCStatsSource(IngestSource):
 
         raw = self.fetch_and_archive(target)
         event, bouts = parse_event(raw.html)
+
+        # If this card was renamed on ufcstats, re-key the existing event instead of
+        # letting the upsert create a duplicate. Needs the fighter ids, so resolve them
+        # first (the per-fighter fetch is cached for the bouts below).
+        pairs, new_fighters = self._bout_fighter_pairs(
+            bouts, repo, league_id, data_source
+        )
+        renamed_id = repo.find_renamed_event(
+            league_id=league_id,
+            event_date=event.event_date,
+            new_slug=event.slug,
+            fighter_pairs=pairs,
+        )
+        if renamed_id is not None:
+            repo.rename_event(renamed_id, event.slug)
+            self._log.info("event_renamed", event_id=renamed_id, new_slug=event.slug)
+
         event_id = repo.upsert_event(
             event, league_id=league_id, data_source=data_source
         )
-        records = 1
+        records = 1 + new_fighters
 
         listed_fight_ids: set[str] = set()
         failed_bouts = 0
@@ -94,6 +111,36 @@ class UFCStatsSource(IngestSource):
         if bouts and failed_bouts == 0:
             self._cancel_unlisted(event.slug, event_id, listed_fight_ids, repo)
         return records
+
+    def _bout_fighter_pairs(
+        self,
+        bouts: list[BoutRef],
+        repo: IngestRepository,
+        league_id: str,
+        data_source: str,
+    ) -> tuple[set[frozenset[str]], int]:
+        """Resolve each bout's fighters; return ({fighter-id pairs}, fighters created).
+
+        A bout whose fighters cannot be resolved is skipped here; ``_process_bout``
+        reports the failure for it later, exactly as before.
+        """
+        pairs: set[frozenset[str]] = set()
+        created = 0
+        for bout in bouts:
+            if not bout.fighter_a_uid or not bout.fighter_b_uid:
+                continue
+            try:
+                a_id, _, a_new = self._ensure_fighter(
+                    bout.fighter_a_uid, bout.fighter_a_url, repo, league_id, data_source
+                )
+                b_id, _, b_new = self._ensure_fighter(
+                    bout.fighter_b_uid, bout.fighter_b_url, repo, league_id, data_source
+                )
+            except Exception:
+                continue
+            created += int(a_new) + int(b_new)
+            pairs.add(frozenset((a_id, b_id)))
+        return pairs, created
 
     def _cancel_unlisted(
         self,

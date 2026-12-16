@@ -296,3 +296,121 @@ def test_nothing_is_cancelled_when_a_bout_fails_to_parse(
     assert (
         stale["status"] == "scheduled"
     )  # an incomplete read must never cancel a fight
+
+
+# ── a renamed event must be re-keyed, not duplicated (regression) ─────────────
+# Events are keyed by a name-derived slug. When ufcstats renamed a card (headliner
+# replaced) a plain upsert created a second event and stranded the first with all its
+# fights 'scheduled'. The same event is recognised by date + one identical matchup.
+
+
+def _as_if_renamed(db: FakeDB) -> tuple[str, str]:
+    """Make the stored event carry an older name/slug; return (id, current slug)."""
+    event = db.tables["events"][0]
+    current = str(event["slug"])
+    event["slug"] = "ufc-fight-night-old-headliner-vs-someone"
+    event["name"] = "UFC Fight Night: Old Headliner vs. Someone"
+    return str(event["id"]), current
+
+
+def test_renamed_event_is_rekeyed_in_place_not_duplicated(
+    httpx_mock: HTTPXMock,
+) -> None:
+    db = FakeDB()
+    _process_event(db, httpx_mock)
+    fights_before = len(db.tables["fights"])
+    event_id, current_slug = _as_if_renamed(db)
+
+    _process_event(db, httpx_mock)  # the page now carries the new name
+
+    assert len(db.tables["events"]) == 1  # not 2
+    event = db.tables["events"][0]
+    assert event["id"] == event_id  # same row: predictions/follows/fights stay attached
+    assert event["slug"] == current_slug
+    assert event["name"] != "UFC Fight Night: Old Headliner vs. Someone"
+    assert len(db.tables["fights"]) == fights_before  # no duplicated fights
+    assert all(f["event_id"] == event_id for f in db.tables["fights"])
+
+
+def test_a_dropped_fight_on_a_renamed_event_is_cancelled(
+    httpx_mock: HTTPXMock,
+) -> None:
+    db = FakeDB()
+    _process_event(db, httpx_mock)
+    event_id, _ = _as_if_renamed(db)
+    db.tables["fights"].append(_stale_fight(event_id, 1))
+
+    _process_event(db, httpx_mock)
+
+    assert len(db.tables["events"]) == 1
+    stale = next(f for f in db.tables["fights"] if f["id"] == "stale-1")
+    assert stale["status"] == "cancelled"
+
+
+def test_a_different_event_on_the_same_date_is_not_merged(
+    httpx_mock: HTTPXMock,
+) -> None:
+    db = FakeDB()
+    _process_event(db, httpx_mock)
+    event = db.tables["events"][0]
+    # Another event, same league and date, sharing NO matchup with the page.
+    db.tables["events"].append(
+        {
+            "id": "other-event",
+            "slug": "some-other-card",
+            "name": "Some Other Card",
+            "league_id": event["league_id"],
+            "event_date": event["event_date"],
+        }
+    )
+    db.tables["fights"].append(
+        {
+            "id": "other-fight",
+            "event_id": "other-event",
+            "fighter_a_id": "unrelated-a",
+            "fighter_b_id": "unrelated-b",
+            "status": "scheduled",
+        }
+    )
+
+    _process_event(db, httpx_mock)
+
+    assert len(db.tables["events"]) == 2
+    assert {e["slug"] for e in db.tables["events"]} >= {"some-other-card"}
+
+
+def test_nothing_is_renamed_when_two_events_qualify(httpx_mock: HTTPXMock) -> None:
+    db = FakeDB()
+    _process_event(db, httpx_mock)
+    first_id, current_slug = _as_if_renamed(db)
+    event = db.tables["events"][0]
+    # A second stale copy of the same card: ambiguous, so never guess which to re-key.
+    db.tables["events"].append({**event, "id": "dup", "slug": "another-old-name"})
+    for f in [f for f in db.tables["fights"] if f["event_id"] == first_id]:
+        db.tables["fights"].append({**f, "id": f"dup-{f['id']}", "event_id": "dup"})
+
+    _process_event(db, httpx_mock)
+
+    slugs = {e["slug"] for e in db.tables["events"]}
+    assert "ufc-fight-night-old-headliner-vs-someone" in slugs  # untouched
+    assert "another-old-name" in slugs  # untouched
+    assert current_slug in slugs  # the page's event was upserted as a new row
+
+
+def test_nothing_is_renamed_when_the_new_slug_already_exists(
+    httpx_mock: HTTPXMock,
+) -> None:
+    db = FakeDB()
+    _process_event(db, httpx_mock)
+    event = db.tables["events"][0]
+    # A stale duplicate alongside the already-correct event: leave both alone.
+    db.tables["events"].append({**event, "id": "stale-dup", "slug": "old-name"})
+    for f in [f for f in db.tables["fights"] if f["event_id"] == event["id"]]:
+        db.tables["fights"].append(
+            {**f, "id": f"dup-{f['id']}", "event_id": "stale-dup"}
+        )
+    slugs_before = {e["slug"] for e in db.tables["events"]}
+
+    _process_event(db, httpx_mock)
+
+    assert {e["slug"] for e in db.tables["events"]} == slugs_before
