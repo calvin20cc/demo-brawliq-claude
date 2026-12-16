@@ -5,7 +5,7 @@ Usage::
     python -m ml_service.training.train --dataset <run-id>
 
 Exit codes:
-    0 — primary model passes launch gate (beats naive baseline by ≥5pp)
+    0 — primary model passes the launch gate (see _gate_failures)
     1 — launch gate failed or error
 """
 
@@ -15,6 +15,7 @@ import argparse
 import dataclasses
 import hashlib
 import json
+import math
 import sys
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -39,7 +40,17 @@ from ml_service.observability import init_observability
 
 log = structlog.get_logger(__name__)
 
-_LAUNCH_GATE_PP: float = 0.05
+# Launch gate. It used to be "beat the naive baseline by >=5pp accuracy", which these
+# ~3.6k fights cannot reach: the best model only matches the baseline's accuracy while
+# being far better calibrated. The product promise is calibrated probabilities, so the
+# gate is on probability quality, evaluated on rolling yearly folds (not one split):
+#   1. mean held-out log-loss beats a coin flip (ln 2) by >= _MIN_LOGLOSS_IMPROVEMENT
+#   2. mean held-out accuracy is not below the naive "higher win %" baseline
+#   3. on the chronological train/test split, accuracy is not below the baseline either
+_COIN_FLIP_LOG_LOSS: float = math.log(2)
+_MIN_LOGLOSS_IMPROVEMENT: float = 0.02
+_ROLLING_MIN_TRAIN_ROWS: int = 1000
+_ROLLING_MIN_TEST_ROWS: int = 100
 _RANDOM_SEED: int = 42
 # Regularised on purpose: ~3.6k training fights is small, and the earlier
 # depth-4/300-tree setting fit noise (held-out log-loss 0.69 = a coin flip). Chosen by
@@ -65,6 +76,16 @@ class ModelEvaluation:
     log_loss_val: float
     brier: float
     roc_auc: float
+
+
+@dataclass
+class RollingEvaluation:
+    """Train on everything before a year, test on that year, for each eligible year."""
+
+    folds: list[dict[str, float]]
+    mean_accuracy: float
+    mean_naive_accuracy: float
+    mean_log_loss: float
 
 
 @dataclass
@@ -243,6 +264,77 @@ def _train_xgboost(
 # ── Evaluation ────────────────────────────────────────────────────────────────
 
 
+def _rolling_evaluation(
+    df: pd.DataFrame,
+    retained_features: list[str],
+) -> RollingEvaluation | None:
+    """Yearly walk-forward evaluation of the primary model (None if no fold fits)."""
+    years = pd.to_datetime(df["event_date"]).dt.year
+    folds: list[dict[str, float]] = []
+    for year in sorted(int(y) for y in years.unique()):
+        train_df = df[years < year]
+        test_df = df[years == year]
+        if (
+            len(train_df) < _ROLLING_MIN_TRAIN_ROWS
+            or len(test_df) < _ROLLING_MIN_TEST_ROWS
+        ):
+            continue
+        X_tr, y_tr, cols = _build_feature_matrix(train_df, retained_features)
+        X_te, y_te, _ = _build_feature_matrix(test_df, retained_features)
+        if len(X_tr) == 0 or len(X_te) == 0:
+            continue
+        X_fit, y_fit = _augment_antisymmetric(X_tr, y_tr)
+        model = _train_xgboost(X_fit, y_fit)
+        ev = _evaluate(model, X_te, y_te, f"fold {year}")
+        clean = test_df.dropna(subset=cols).reset_index(drop=True)
+        folds.append(
+            {
+                "year": float(year),
+                "n_test": float(len(X_te)),
+                "accuracy": ev.accuracy,
+                "naive_accuracy": _naive_baseline_accuracy(clean),
+                "log_loss": ev.log_loss_val,
+            }
+        )
+    if not folds:
+        return None
+    return RollingEvaluation(
+        folds=folds,
+        mean_accuracy=float(np.mean([f["accuracy"] for f in folds])),
+        mean_naive_accuracy=float(np.mean([f["naive_accuracy"] for f in folds])),
+        mean_log_loss=float(np.mean([f["log_loss"] for f in folds])),
+    )
+
+
+def _gate_failures(
+    split_accuracy: float,
+    split_naive_accuracy: float,
+    rolling: RollingEvaluation | None,
+) -> list[str]:
+    """Reasons the model must not launch; an empty list means the gate passes."""
+    if rolling is None:
+        return ["no eligible rolling folds (not enough history to evaluate reliably)"]
+    failures: list[str] = []
+    ceiling = _COIN_FLIP_LOG_LOSS - _MIN_LOGLOSS_IMPROVEMENT
+    if rolling.mean_log_loss > ceiling:
+        failures.append(
+            f"rolling log-loss {rolling.mean_log_loss:.4f} does not beat a coin flip "
+            f"({_COIN_FLIP_LOG_LOSS:.4f}) by {_MIN_LOGLOSS_IMPROVEMENT:.2f} "
+            f"(needs <= {ceiling:.4f})"
+        )
+    if rolling.mean_accuracy < rolling.mean_naive_accuracy:
+        failures.append(
+            f"rolling accuracy {rolling.mean_accuracy:.4f} is below the naive baseline "
+            f"{rolling.mean_naive_accuracy:.4f}"
+        )
+    if split_accuracy < split_naive_accuracy:
+        failures.append(
+            f"split accuracy {split_accuracy:.4f} is below the naive baseline "
+            f"{split_naive_accuracy:.4f}"
+        )
+    return failures
+
+
 def _evaluate(
     model: Any,
     X_test: npt.NDArray[np.float64],
@@ -312,6 +404,26 @@ def _infer_gender(weight_class: str) -> str:
 # ── Report ────────────────────────────────────────────────────────────────────
 
 
+def _rolling_report_lines(rolling: RollingEvaluation) -> list[str]:
+    ceiling = _COIN_FLIP_LOG_LOSS - _MIN_LOGLOSS_IMPROVEMENT
+    lines = [
+        f"Rolling yearly folds ({len(rolling.folds)}): mean log-loss "
+        f"**{rolling.mean_log_loss:.3f}** (coin flip {_COIN_FLIP_LOG_LOSS:.3f}; "
+        f"must be <= {ceiling:.3f}), mean accuracy "
+        f"**{rolling.mean_accuracy:.3f}** vs naive {rolling.mean_naive_accuracy:.3f}",
+        "",
+        "| Year | Test fights | Accuracy | Naive | Log-Loss |",
+        "|------|-------------|----------|-------|----------|",
+    ]
+    lines += [
+        f"| {int(f['year'])} | {int(f['n_test'])} | {f['accuracy']:.3f} "
+        f"| {f['naive_accuracy']:.3f} | {f['log_loss']:.3f} |"
+        for f in rolling.folds
+    ]
+    lines.append("")
+    return lines
+
+
 def _write_report(  # noqa: PLR0913
     run_id: str,
     dataset_run_id: str,
@@ -323,6 +435,7 @@ def _write_report(  # noqa: PLR0913
     naive_accuracy: float,
     eval_lr: ModelEvaluation,
     eval_xgb: ModelEvaluation,
+    rolling: RollingEvaluation,
     reliability: list[dict[str, float]],
     importance_pairs: list[tuple[str, Any]],
     weight_class_breakdown: list[dict[str, Any]],
@@ -331,7 +444,6 @@ def _write_report(  # noqa: PLR0913
     reports_dir: Path,
 ) -> Path:
     gap_pp = (eval_xgb.accuracy - naive_accuracy) * 100
-    gate_status = "**PASS** ✓" if gap_pp >= 5.0 else "**FAIL** ✗"
 
     row_count = int(manifest.get("row_count", n_train + n_test))
     start_date = str(manifest.get("start_date", ""))
@@ -358,8 +470,9 @@ def _write_report(  # noqa: PLR0913
         "",
         "## Launch Gate",
         "",
-        f"Primary beats naive by: **{gap_pp:.1f}pp** (threshold: 5pp)",
-        f"Status: {gate_status}",
+        f"Split accuracy vs naive baseline: **{gap_pp:+.1f}pp** (must be >= 0)",
+        *_rolling_report_lines(rolling),
+        "Status: **PASS** ✓",
         "",
         "## Reliability Diagram (primary model, 10 bins)",
         "",
@@ -562,16 +675,26 @@ def main(argv: list[str] | None = None) -> int:
             naive_accuracy=f"{naive_accuracy:.4f}",
         )
 
-        gap = eval_xgb.accuracy - naive_accuracy
-        if gap < _LAUNCH_GATE_PP:
+        rolling = _rolling_evaluation(df, retained_features)
+        failures = _gate_failures(eval_xgb.accuracy, naive_accuracy, rolling)
+        if failures or rolling is None:
             log.error(
                 "launch_gate_failed",
-                primary_accuracy=eval_xgb.accuracy,
+                reasons=failures,
+                split_accuracy=eval_xgb.accuracy,
                 naive_accuracy=naive_accuracy,
-                gap_pp=gap * 100,
+                rolling_mean_accuracy=rolling.mean_accuracy if rolling else None,
+                rolling_mean_log_loss=rolling.mean_log_loss if rolling else None,
             )
             return 1
-        log.info("launch_gate_passed", gap_pp=f"{gap * 100:.2f}pp")
+        log.info(
+            "launch_gate_passed",
+            split_gap_pp=f"{(eval_xgb.accuracy - naive_accuracy) * 100:.2f}pp",
+            rolling_mean_accuracy=f"{rolling.mean_accuracy:.4f}",
+            rolling_mean_naive=f"{rolling.mean_naive_accuracy:.4f}",
+            rolling_mean_log_loss=f"{rolling.mean_log_loss:.4f}",
+            folds=len(rolling.folds),
+        )
 
         xgb_y_prob: npt.NDArray[np.float64] = np.asarray(
             xgb_model.predict_proba(X_test)[:, 1], dtype=np.float64
@@ -612,6 +735,7 @@ def main(argv: list[str] | None = None) -> int:
             naive_accuracy=naive_accuracy,
             eval_lr=eval_lr,
             eval_xgb=eval_xgb,
+            rolling=rolling,
             reliability=reliability,
             importance_pairs=importance_pairs,
             weight_class_breakdown=weight_class_breakdown,

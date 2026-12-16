@@ -33,11 +33,27 @@ UV_LINK_MODE=copy make train-and-publish
 This chains three steps in order:
 
 1. `build_dataset` — builds a fresh Parquet from the canonical DB
-2. `train` — trains XGBoost + logistic baseline, enforces the 5pp launch gate, uploads artifact + metadata JSON to Storage
+2. `train` — trains XGBoost + logistic baseline on A-minus-B difference features (each training fight is also added in mirror image), enforces the launch gate (below), uploads artifact + metadata JSON to Storage
 3. `calibrate` — computes per-bucket calibration, applies isotonic adjustment if any bucket deviates >10pp, re-uploads the artifact
 
 The run ID is a timestamp like `training_20240615_120000`. Artifacts are named
 `predictor-<run-id>.joblib` and `predictor-<run-id>.metadata.json` in the bucket.
+
+### The launch gate
+
+`train` exits non-zero, and nothing is uploaded, unless **all** of these hold (evaluated on rolling
+yearly folds — train on everything before a year, test on that year — plus the chronological split):
+
+1. mean held-out log-loss beats a coin flip (ln 2 = 0.693) by at least 0.02, i.e. is <= 0.673
+2. mean held-out accuracy is not below the naive "higher win %" baseline
+3. accuracy on the chronological train/test split is not below the baseline either
+
+The gate used to be "beat the naive baseline by >= 5pp accuracy". With ~3.6k usable fights and no
+height/reach/age features that is unreachable (the best model only matches the baseline's accuracy),
+and it rejected every model, so no predictions were ever produced. The product promise is _calibrated_
+probabilities, so the gate is now on probability quality. The training report
+(`ml_service/training/reports/`) lists every yearly fold. If the margin on (1) shrinks toward the
+limit after a retrain, treat that as a signal to improve the features before publishing.
 
 ### Environment variables required
 

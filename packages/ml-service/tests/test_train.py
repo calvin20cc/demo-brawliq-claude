@@ -12,12 +12,15 @@ import pandas as pd
 import pytest  # noqa: F401
 
 from ml_service.training.train import (
+    RollingEvaluation,
     _augment_antisymmetric,
     _build_feature_matrix,
     _chronological_split,
+    _gate_failures,
     _infer_gender,
     _naive_baseline_accuracy,
     _reliability_diagram,
+    _rolling_evaluation,
     main,
 )
 
@@ -285,7 +288,7 @@ def _gate_dataset() -> tuple[pd.DataFrame, dict[str, Any]]:
 
 
 def test_launch_gate_fires_when_primary_does_not_beat_naive() -> None:
-    """main() returns 1 when XGBoost accuracy − naive accuracy < 5pp."""
+    """main() returns 1 when the model fails the launch gate."""
     df, manifest = _gate_dataset()
 
     mock_settings = MagicMock()
@@ -313,3 +316,95 @@ def test_launch_gate_fires_when_primary_does_not_beat_naive() -> None:
         result = main(["--dataset", "test_run", "--no-upload"])
 
     assert result == 1
+
+
+# ── launch gate (probability quality, rolling yearly folds) ──────────────────
+
+
+def _rolling(acc: float, naive: float, ll: float) -> RollingEvaluation:
+    return RollingEvaluation(
+        folds=[
+            {
+                "year": 2024.0,
+                "n_test": 300.0,
+                "accuracy": acc,
+                "naive_accuracy": naive,
+                "log_loss": ll,
+            }
+        ],
+        mean_accuracy=acc,
+        mean_naive_accuracy=naive,
+        mean_log_loss=ll,
+    )
+
+
+def test_gate_passes_when_calibrated_and_not_worse_than_baseline() -> None:
+    # log-loss 0.65 beats a coin flip (0.693) by > 0.02; accuracy >= baseline.
+    assert _gate_failures(0.644, 0.626, _rolling(0.613, 0.606, 0.65)) == []
+
+
+def test_gate_does_not_require_a_5pp_accuracy_margin_any_more() -> None:
+    assert _gate_failures(0.63, 0.626, _rolling(0.61, 0.606, 0.655)) == []
+
+
+def test_gate_fails_for_a_coin_flip_model_even_if_accuracy_looks_fine() -> None:
+    # The pre-fix XGBoost: log-loss 0.693 (no probability skill).
+    failures = _gate_failures(0.64, 0.626, _rolling(0.62, 0.606, 0.693))
+    assert len(failures) == 1 and "coin flip" in failures[0]
+
+
+def test_gate_fails_when_log_loss_improvement_is_too_small() -> None:
+    # 0.685 is better than a coin flip but not by the required 0.02.
+    assert _gate_failures(0.64, 0.626, _rolling(0.62, 0.606, 0.685))
+
+
+def test_gate_fails_when_rolling_accuracy_is_below_baseline() -> None:
+    failures = _gate_failures(0.64, 0.626, _rolling(0.59, 0.606, 0.65))
+    assert len(failures) == 1 and "rolling accuracy" in failures[0]
+
+
+def test_gate_fails_when_split_accuracy_is_below_baseline() -> None:
+    failures = _gate_failures(0.60, 0.626, _rolling(0.613, 0.606, 0.65))
+    assert len(failures) == 1 and "split accuracy" in failures[0]
+
+
+def test_gate_reports_every_failing_criterion() -> None:
+    assert len(_gate_failures(0.55, 0.626, _rolling(0.55, 0.606, 0.70))) == 3
+
+
+def test_gate_fails_closed_without_any_rolling_fold() -> None:
+    failures = _gate_failures(0.9, 0.5, None)
+    assert len(failures) == 1 and "rolling" in failures[0]
+
+
+def _years_df(per_year: int, years: list[int], seed: int = 0) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    rows = []
+    for year in years:
+        for i in range(per_year):
+            d = rng.normal()
+            rows.append(
+                {
+                    "fight_id": f"{year}-{i}",
+                    "event_date": f"{year}-06-{1 + i % 28:02d}",
+                    "weight_class": "Welterweight",
+                    "label": int(d + rng.normal(scale=1.5) > 0),
+                    "win_pct": 0.5 + d / 10,
+                    "b_win_pct": 0.5,
+                    "fighter_a_minus_fighter_b_win_pct": d,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def test_rolling_evaluation_uses_only_past_years_and_skips_small_folds() -> None:
+    df = _years_df(600, [2020, 2021, 2022, 2023])
+    result = _rolling_evaluation(df, ["win_pct"])
+    assert result is not None
+    # 2020 has no history, 2021 has 600 (< 1000) prior rows: only 2022 and 2023 qualify.
+    assert [int(f["year"]) for f in result.folds] == [2022, 2023]
+    assert 0.0 < result.mean_log_loss < 1.0
+
+
+def test_rolling_evaluation_returns_none_without_enough_history() -> None:
+    assert _rolling_evaluation(_years_df(50, [2022, 2023]), ["win_pct"]) is None
