@@ -60,3 +60,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           BRAWLIQ_ENV: production
+          # Optional: with both set, each stored prediction refreshes the site's cached pages.
+          # Unset => empty => skipped (never fails the job).
+          WEB_BASE_URL: ${{ secrets.WEB_BASE_URL }}
+          REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
