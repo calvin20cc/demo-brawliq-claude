@@ -4,6 +4,7 @@ import type { SQL } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => {
+  const revalidatePath = vi.fn();
   const onConflictDoNothing = vi.fn();
   const values = vi.fn(() => ({ onConflictDoNothing }));
   const insert = vi.fn(() => ({ values }));
@@ -12,6 +13,7 @@ const m = vi.hoisted(() => {
   const execute = vi.fn();
   const tx = { insert, delete: del, execute };
   return {
+    revalidatePath,
     getCurrentUserId: vi.fn(),
     withUserContext: vi.fn(),
     hasFollow: vi.fn(),
@@ -28,6 +30,7 @@ const m = vi.hoisted(() => {
 });
 
 vi.mock("server-only", () => ({}));
+vi.mock("next/cache", () => ({ revalidatePath: m.revalidatePath }));
 vi.mock("@/app/lib/auth/user", () => ({ getCurrentUserId: m.getCurrentUserId }));
 vi.mock("@/app/lib/db/with-user-context", () => ({ withUserContext: m.withUserContext }));
 vi.mock("@/app/lib/db/queries/follows", () => ({
@@ -207,5 +210,66 @@ describe("unfollowTarget", () => {
   it("never throws: unexpected errors become failed", async () => {
     m.deleteWhere.mockRejectedValue(new Error("boom"));
     await expect(unfollowTarget(input)).resolves.toEqual({ ok: false, error: "failed" });
+  });
+});
+
+describe("revalidating /home", () => {
+  it.each([
+    ["followTarget", followTarget],
+    ["unfollowTarget", unfollowTarget],
+  ])("%s revalidates /home after a successful write", async (_n, action) => {
+    await action(input);
+    expect(m.revalidatePath).toHaveBeenCalledTimes(1);
+    expect(m.revalidatePath).toHaveBeenCalledWith("/home");
+  });
+
+  it("an idempotent re-follow (already followed) still revalidates", async () => {
+    m.hasFollow.mockResolvedValue(true);
+    await followTarget(input);
+    expect(m.revalidatePath).toHaveBeenCalledWith("/home");
+  });
+
+  it.each([
+    ["invalid input", async () => followTarget({ targetType: "x", targetId: "y" })],
+    [
+      "signed out",
+      async () => {
+        m.getCurrentUserId.mockResolvedValue(null);
+        return followTarget(input);
+      },
+    ],
+    [
+      "target not found",
+      async () => {
+        m.targetExists.mockResolvedValue(false);
+        return followTarget(input);
+      },
+    ],
+    [
+      "at the cap",
+      async () => {
+        m.countFollows.mockResolvedValue(500);
+        return followTarget(input);
+      },
+    ],
+    [
+      "a thrown error",
+      async () => {
+        m.onConflictDoNothing.mockRejectedValue(new Error("boom"));
+        return followTarget(input);
+      },
+    ],
+  ])("does NOT revalidate on failure: %s", async (_n, act) => {
+    const result = await act();
+    expect(result.ok).toBe(false);
+    expect(m.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("a revalidatePath failure does not turn a committed write into an error", async () => {
+    m.revalidatePath.mockImplementation(() => {
+      throw new Error("no request context");
+    });
+    await expect(followTarget(input)).resolves.toEqual({ ok: true });
+    expect(console.error).toHaveBeenCalled();
   });
 });

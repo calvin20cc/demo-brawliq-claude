@@ -261,3 +261,10 @@ Story 1-8 additions were clean. All findings are in earlier-story code and surfa
 
 - **Orphaned follows count toward the 500 cap** — `follows.target_id` has no FK, so rows for deleted targets linger and still count; nothing lets a user remove them. Handle with a follows list / cleanup in 5.5.
 - **No real-Postgres test of the follow actions** — every test mocks `tx`; Drizzle query shapes and RLS were only checked by the one-off rolled-back smoke script. Revisit if CI ever gets a database.
+
+## Deferred from: code review of 5-5-build-homeviewtemplate-and-home-route (2026-12-15)
+
+- **/home lists silently truncate** at 20 upcoming / 10 results / 6 events with no "view all" link. Pair with the 5.6 follows list.
+- **`settle()` in `app/home/sections.tsx` swallows Next prerender/dynamic signals** — needs `unstable_rethrow`; same pre-existing issue flagged for `getCurrentUserId`/`AuthControls`.
+- **`enrichFights` runs fighters and predictions sequentially** (could be `Promise.all`), and OR-of-IN fight lookups may want an index. Perf only; nothing measured.
+- **Deleted/banned user with a valid JWT sees "not following anyone"** instead of being signed out (`ensureUser:false` + RLS returns zero rows). Same root cause as the 5.3 deferral.

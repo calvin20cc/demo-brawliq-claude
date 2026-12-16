@@ -10,3 +10,7 @@ export const MAX_FOLLOWS_PER_USER = 500;
 // The follows → users foreign key (migration 0011). A violation means the account row is gone
 // (deleted/banned user with a still-valid JWT).
 export const FOLLOWS_USER_FK = "follows_user_id_users_id_fk";
+
+// Only UFC exists today. Used as the "browse fighters" CTA target on the empty /home state; replace
+// with a league picker when a second league ships (Vision epic V2).
+export const DEFAULT_LEAGUE_SLUG = "ufc";

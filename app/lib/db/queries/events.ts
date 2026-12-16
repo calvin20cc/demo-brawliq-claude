@@ -1,19 +1,13 @@
 import "server-only";
 
 import { cacheLife, cacheTag } from "next/cache";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
 import { db } from "@/app/lib/db/client";
-import {
-  events,
-  fighters,
-  fights,
-  leagues,
-  predictionOutcomes,
-  predictions,
-} from "@/app/lib/db/schema";
+import { events, fighters, fights, leagues } from "@/app/lib/db/schema";
 import type { Event, Fight, Fighter, League } from "@/app/lib/db/types";
 import type { PredictionData, PredictionOutcomeData } from "@/app/lib/db/queries/fight";
+import { loadPredictionsAndOutcomes } from "@/app/lib/db/queries/fight-enrichment";
 
 // ── Exported types ────────────────────────────────────────────────────────────
 
@@ -96,66 +90,17 @@ export async function getEventPageData(
 
   const fighterMap = new Map(fighterRows.map((f) => [f.id, f]));
 
-  // 5. Batch-fetch predictions for all fights (avoids N+1 — one query for the
-  //    whole card). A fight can have rows for more than one model_version
-  //    (UNIQUE is (fight_id, model_version)), so reduce to the latest per fight.
-  //    Ordered by the DB (generatedAt desc, id desc as a deterministic tiebreak
-  //    for rows stamped with an identical generatedAt, e.g. a batch backfill) —
-  //    taking the first row seen per fightId is then always the correct pick.
-  const predictionRows = await db
-    .select()
-    .from(predictions)
-    .where(
-      inArray(
-        predictions.fightId,
-        fightRows.map((f) => f.id)
-      )
-    )
-    .orderBy(desc(predictions.generatedAt), desc(predictions.id));
-
-  const predictionMap = new Map<string, (typeof predictionRows)[number]>();
-  for (const row of predictionRows) {
-    if (!predictionMap.has(row.fightId)) {
-      predictionMap.set(row.fightId, row);
-    }
-  }
-
-  // 6. Batch-fetch recorded outcomes for completed fights only (one query for
-  //    the whole card, mirroring fight.ts's status gate) — a fight can only
-  //    have an outcome once its result has actually landed, and gating here
-  //    (not just at render time) keeps a stale/premature row from ever
-  //    reaching a non-completed fight's card or the roll-up tally.
-  //    At most one row per fight (UNIQUE on fight_id) — no reduction needed.
-  const completedFightIds = fightRows.filter((f) => f.status === "completed").map((f) => f.id);
-  const outcomeRows =
-    completedFightIds.length > 0
-      ? await db
-          .select()
-          .from(predictionOutcomes)
-          .where(inArray(predictionOutcomes.fightId, completedFightIds))
-      : [];
-  const outcomeMap = new Map(outcomeRows.map((row) => [row.fightId, row]));
+  // 5–6. Batch-fetch the latest prediction per fight and outcomes for completed fights (shared
+  //      with the /home view — see fight-enrichment.ts). Two queries for the whole card.
+  const { predictionByFightId, outcomeByFightId } = await loadPredictionsAndOutcomes(fightRows);
 
   // Fights with missing fighter rows are silently skipped (data integrity guard)
   const enrichedFights: EventFight[] = fightRows.flatMap((fight) => {
     const fighterA = fighterMap.get(fight.fighterAId);
     const fighterB = fighterMap.get(fight.fighterBId);
     if (!fighterA || !fighterB) return [];
-    const predictionRow = predictionMap.get(fight.id);
-    const prediction: PredictionData | null = predictionRow
-      ? {
-          probFighterA: predictionRow.probFighterA,
-          confident: predictionRow.confident,
-          oneLine: predictionRow.oneLine,
-          modelVersion: predictionRow.modelVersion,
-          calibrationBucket: predictionRow.calibrationBucket,
-          generatedAt: predictionRow.generatedAt,
-        }
-      : null;
-    const outcomeRow = outcomeMap.get(fight.id);
-    const outcome: PredictionOutcomeData | null = outcomeRow
-      ? { actualWinnerId: outcomeRow.actualWinnerId, completedAt: outcomeRow.completedAt }
-      : null;
+    const prediction = predictionByFightId.get(fight.id) ?? null;
+    const outcome = outcomeByFightId.get(fight.id) ?? null;
     return [{ fight, fighterA, fighterB, prediction, outcome }];
   });
 

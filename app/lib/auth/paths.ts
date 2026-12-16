@@ -1,8 +1,9 @@
 // Single place for auth-related path rules, shared by proxy.ts, the sign-in/callback
 // Route Handlers and the TopNav. Pure functions — no Next/Supabase imports.
 
-// Story 5.5 builds /home; until then it would 404, so land on the homepage. Flip to "/home" in 5.5.
-export const DEFAULT_POST_SIGNIN_PATH = "/";
+// Where a user lands after signing in when no (valid) `next` was given — the personalized home
+// view (Story 5.5; it was "/" until /home existed).
+export const DEFAULT_POST_SIGNIN_PATH = "/home";
 
 // Pages that require a signed-in user. /admin/* gating is Story 6.1, not here.
 export const PROTECTED_PREFIXES = ["/home", "/account"] as const;

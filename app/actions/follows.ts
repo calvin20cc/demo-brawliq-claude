@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -15,8 +16,9 @@ import {
 
 // Follow / unfollow Server Actions (Story 5.4). Server Actions are public POST endpoints: every
 // argument is hostile, the user comes ONLY from the verified session, and nothing throws to the
-// client — callers get a discriminated result. Story 5.5 must revalidate `/home` once it exists;
-// fighter/fight/event pages are not revalidated because follow state is never in cached data.
+// client — callers get a discriminated result. A successful write revalidates `/home` (it lists
+// your follows; without this the client Router Cache would show a stale home after a toggle).
+// Fighter/fight/event pages are not revalidated: follow state is never in cached data.
 
 export type FollowActionResult =
   | { ok: true }
@@ -40,6 +42,15 @@ function isUserForeignKeyViolation(err: unknown): boolean {
   return false;
 }
 
+// The write has already committed: a failing cache bust must not turn a success into an error.
+function revalidateHome() {
+  try {
+    revalidatePath("/home");
+  } catch (err) {
+    console.error("[follows] revalidatePath('/home') failed:", err);
+  }
+}
+
 async function run(input: unknown, action: "follow" | "unfollow"): Promise<FollowActionResult> {
   try {
     const parsed = inputSchema.safeParse(input);
@@ -49,7 +60,7 @@ async function run(input: unknown, action: "follow" | "unfollow"): Promise<Follo
     const userId = await getCurrentUserId();
     if (!userId) return { ok: false, error: "unauthenticated" };
 
-    return await withUserContext(userId, async (tx): Promise<FollowActionResult> => {
+    const result = await withUserContext(userId, async (tx): Promise<FollowActionResult> => {
       if (action === "unfollow") {
         await tx
           .delete(follows)
@@ -80,6 +91,8 @@ async function run(input: unknown, action: "follow" | "unfollow"): Promise<Follo
       await tx.insert(follows).values({ userId, targetType, targetId }).onConflictDoNothing();
       return { ok: true };
     });
+    if (result.ok) revalidateHome();
+    return result;
   } catch (err) {
     if (isUserForeignKeyViolation(err)) return { ok: false, error: "unauthenticated" };
     console.error(`[follows] ${action} failed:`, err);

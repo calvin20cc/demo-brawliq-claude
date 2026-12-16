@@ -9,6 +9,8 @@ vi.mock("@/app/lib/auth/server", () => ({
   createClient: vi.fn(async () => ({ auth: { signInWithOAuth: mockSignInWithOAuth } })),
 }));
 
+import { DEFAULT_POST_SIGNIN_PATH } from "@/app/lib/auth/paths";
+
 import { GET } from "./route";
 
 function call(path: string) {
@@ -50,7 +52,7 @@ describe("GET /auth/signin", () => {
     async (hostile) => {
       await call(`/auth/signin?next=${encodeURIComponent(hostile)}`);
       expect(mockSignInWithOAuth.mock.calls[0]![0].options.redirectTo).toBe(
-        `http://localhost:3000/auth/callback?next=${encodeURIComponent("/")}`
+        `http://localhost:3000/auth/callback?next=${encodeURIComponent(DEFAULT_POST_SIGNIN_PATH)}`
       );
     }
   );
@@ -92,7 +94,7 @@ describe("GET /auth/signin", () => {
   it("does not bounce back into /auth/* via next", async () => {
     await call(`/auth/signin?next=${encodeURIComponent("/auth/signin")}`);
     expect(mockSignInWithOAuth.mock.calls[0]![0].options.redirectTo).toBe(
-      `http://localhost:3000/auth/callback?next=${encodeURIComponent("/")}`
+      `http://localhost:3000/auth/callback?next=${encodeURIComponent(DEFAULT_POST_SIGNIN_PATH)}`
     );
   });
 });

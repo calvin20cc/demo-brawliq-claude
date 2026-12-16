@@ -40,7 +40,8 @@ TopNav "Sign out"  ──►  Server Action signOut() → auth.signOut(), revali
   state flows server → client (RSC / props / Server Actions). Do not add client-side `supabase.auth.*` session reads.
 - **`next` is attacker-controlled** (it round-trips through OAuth). Always pass it through `safeNextPath()`.
 - **Protected routes** are listed in `PROTECTED_PREFIXES` (`/home`, `/account`). `/admin/*` gating is Story 6.1.
-- **Default post-sign-in path** is `/` until `/home` exists (Story 5.5 flips `DEFAULT_POST_SIGNIN_PATH`).
+- **Default post-sign-in path** is `/home` (`DEFAULT_POST_SIGNIN_PATH`, flipped in Story 5.5) — used when no valid
+  `next` was given. A sign-in started from a page still returns to that page via `next`.
 - **`cacheComponents`:** anything reading cookies or `usePathname()` in the root layout must sit inside `<Suspense>`,
   otherwise every page loses its prerender. Verify with `npm run build` (pages should stay `◐`).
 
@@ -76,8 +77,8 @@ TopNav "Sign out"  ──►  Server Action signOut() → auth.signOut(), revali
   Follow is idempotent; the target must exist (`target_id` has no FK); the cap is `MAX_FOLLOWS_PER_USER` (500).
 - **Never put follow state in a `"use cache"` query.** The per-user state comes from `FollowButtonSlot` (async server
   component, reads cookies) rendered inside `<Suspense>` with `FollowButtonFallback`, like `AuthControls`.
-- Story 5.5 must revalidate `/home` when it exists; the entity pages are not revalidated (their cached data has no
-  follow state).
+- A successful write calls `revalidatePath("/home")` (Story 5.5); the entity pages are not revalidated (their cached
+  data has no follow state).
 
 ### Follow manual checklist
 
@@ -87,6 +88,30 @@ TopNav "Sign out"  ──►  Server Action signOut() → auth.signOut(), revali
 4. Open the same page in two tabs and follow in both → no error (idempotent).
 5. Sign in as a second user → the first user's stars are not filled, and following doesn't affect them.
 6. Offline (DevTools) → tap the star → it reverts and an error toast appears.
+
+## Home (Story 5.5)
+
+- `/home` (`app/home/page.tsx`) is the signed-in landing view: **upcoming bouts** for fighters you follow (or followed
+  fights), **recent results**, then **this week's events** (plus followed events). Zero follows → warm empty state
+  with a "Browse fighters" CTA. `HomeViewTemplate` is presentational; the three async sections live in
+  `app/home/sections.tsx`, each in its own `<Suspense>` and each failing in isolation.
+- Signed-out visitors: the proxy redirects `/home` to `/auth/signin?next=/home` (not to `/`, unlike the epic text — it
+  lands them back on `/home` after Google sign-in); `HomeContent` also redirects as a safety net.
+- **No `"use cache"` in `app/lib/db/queries/home.ts`** — every result depends on the caller. Follows are read through
+  `withUserContext(..., { ensureUser: false })`; the public fight/fighter/event/prediction reads use `db` after that
+  callback has returned. Orphan follows (deleted targets) are ignored by the joins.
+- The follow/unfollow actions call `revalidatePath("/home")` on success so the client Router Cache doesn't serve a
+  stale home. `/home` is `noindex`, disallowed in `robots.txt`, and not in the sitemap.
+
+### Home manual checklist
+
+1. Signed out, open `/home` → you are sent to Google sign-in and, after consenting, land on `/home`.
+2. With no follows → the empty state ("You're not following anyone yet…") and a working **Browse fighters** link.
+3. Follow a fighter who has an upcoming bout → `/home` shows that bout under "Upcoming for your fighters".
+4. Unfollow them → go back to `/home` without a hard refresh → the bout is gone.
+5. Follow a fighter with a past fight → it appears under "Recent results".
+6. Follow an upcoming event → it appears under "This week" even if it is more than 7 days away.
+7. Signing in from the nav (no `next`) lands on `/home`.
 
 ## Supabase Redirect URLs
 

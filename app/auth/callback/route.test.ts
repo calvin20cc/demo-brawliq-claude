@@ -9,6 +9,8 @@ vi.mock("@/app/lib/auth/server", () => ({
   createClient: vi.fn(async () => ({ auth: { exchangeCodeForSession: mockExchange } })),
 }));
 
+import { DEFAULT_POST_SIGNIN_PATH } from "@/app/lib/auth/paths";
+
 import { GET } from "./route";
 
 function call(query: string) {
@@ -31,14 +33,14 @@ describe("GET /auth/callback", () => {
 
   it("falls back to the default path when next is missing", async () => {
     const res = await call("?code=abc");
-    expect(res.headers.get("location")).toBe("http://localhost:3000/");
+    expect(res.headers.get("location")).toBe(`http://localhost:3000${DEFAULT_POST_SIGNIN_PATH}`);
   });
 
   it.each(["//evil.com", "https://evil.com", "/%2F%2Fevil.com", "javascript:alert(1)"])(
     "never redirects off-origin for hostile next=%s",
     async (hostile) => {
       const res = await call(`?code=abc&next=${encodeURIComponent(hostile)}`);
-      expect(res.headers.get("location")).toBe("http://localhost:3000/");
+      expect(res.headers.get("location")).toBe(`http://localhost:3000${DEFAULT_POST_SIGNIN_PATH}`);
     }
   );
 
@@ -83,6 +85,6 @@ describe("GET /auth/callback", () => {
 
   it("never redirects into /auth/* after sign-in", async () => {
     const res = await call(`?code=abc&next=${encodeURIComponent("/auth/signin")}`);
-    expect(res.headers.get("location")).toBe("http://localhost:3000/");
+    expect(res.headers.get("location")).toBe(`http://localhost:3000${DEFAULT_POST_SIGNIN_PATH}`);
   });
 });

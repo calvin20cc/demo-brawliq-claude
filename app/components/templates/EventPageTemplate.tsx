@@ -5,11 +5,8 @@ import { FollowButtonFallback } from "@/app/components/atomic/FollowButtonFallba
 import { FightCard, FightCardSkeleton } from "@/app/components/composite/FightCard";
 import { FollowButtonSlot } from "@/app/components/composite/FollowButtonSlot";
 import { cn } from "@/app/lib/utils/cn";
-import {
-  deriveFavoredFighter,
-  deriveFavoredWon,
-  isPredictionGraded,
-} from "@/app/lib/utils/deriveFavoredFighter";
+import { buildFightCardProps } from "@/app/lib/utils/fightCardProps";
+import { deriveFavoredWon, isPredictionGraded } from "@/app/lib/utils/deriveFavoredFighter";
 import type { EventPageData } from "@/app/lib/db/queries/events";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -100,41 +97,7 @@ export function EventPageTemplate({ data, className }: EventPageTemplateProps) {
           <ul role="list" className="flex flex-col gap-4">
             {fights.map((ef) => {
               const fightHref = `/${league.slug}/fight/${event.slug}/${ef.fighterA.slug}-vs-${ef.fighterB.slug}`;
-              const resultProp =
-                ef.fight.status === "completed"
-                  ? {
-                      // winnerId null → Draw; FightCard.buildResultLine handles this
-                      winnerName: ef.fight.winnerId
-                        ? ef.fight.winnerId === ef.fight.fighterAId
-                          ? ef.fighterA.fullName
-                          : ef.fighterB.fullName
-                        : null,
-                      method: ef.fight.method ?? undefined,
-                      endRound: ef.fight.endRound ?? undefined,
-                    }
-                  : undefined;
-
-              const predictionProp = ef.prediction
-                ? {
-                    ...deriveFavoredFighter(
-                      ef.prediction.probFighterA,
-                      ef.fighterA.fullName,
-                      ef.fighterB.fullName
-                    ),
-                    confident: ef.prediction.confident,
-                    oneLine: ef.prediction.oneLine,
-                    favoredWon:
-                      ef.fight.status === "completed" &&
-                      isPredictionGraded(ef.prediction, ef.outcome)
-                        ? (deriveFavoredWon(
-                            ef.prediction.probFighterA,
-                            ef.fighterA.id,
-                            ef.fighterB.id,
-                            ef.outcome!.actualWinnerId
-                          ) ?? undefined)
-                        : undefined,
-                  }
-                : undefined;
+              const { result: resultProp, prediction: predictionProp } = buildFightCardProps(ef);
 
               return (
                 <li key={ef.fight.id}>
