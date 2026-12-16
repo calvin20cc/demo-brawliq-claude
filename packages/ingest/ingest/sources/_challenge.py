@@ -18,7 +18,24 @@ import httpx
 
 _MARKER = "Checking your browser"
 _NONCE_RE = re.compile(r'nonce="([0-9a-f]+)"')
-_TARGET_RE = re.compile(r"target=new Array\((\d+)\+1\)")
+# The difficulty has been served two ways; accept both so a markup tweak
+# doesn't break ingest:
+#   target=new Array(2+1).join('0');  (original)  -> difficulty 2
+#   target="00";                      (2026-12)    -> difficulty 2 (literal prefix)
+_TARGET_ARRAY_RE = re.compile(r"target\s*=\s*new Array\((\d+)\+1\)")
+_TARGET_LITERAL_RE = re.compile(r"""target\s*=\s*(["'])(0+)\1""")
+
+
+def _parse_difficulty(body: str) -> int | None:
+    array = _TARGET_ARRAY_RE.search(body)
+    if array is not None:
+        return int(array.group(1))
+    literal = _TARGET_LITERAL_RE.search(body)
+    if literal is not None:
+        return len(literal.group(2))
+    return None
+
+
 # Safety bound: a legitimate difficulty is 2–4 zeros (≤ ~16M hashes). Anything
 # beyond this means the scheme changed — fail loudly instead of spinning forever.
 _MAX_ITER = 16_000_000
@@ -57,13 +74,12 @@ def pass_challenge(client: httpx.Client, url: str, body: str) -> int:
     GET on the same client returns real HTML. Returns the solved ``n`` (for logs/tests).
     """
     nonce_match = _NONCE_RE.search(body)
-    target_match = _TARGET_RE.search(body)
-    if nonce_match is None or target_match is None:
+    difficulty = _parse_difficulty(body)
+    if nonce_match is None or difficulty is None:
         raise ChallengeError(
             "challenge interstitial present but nonce/target not found"
         )
     nonce = nonce_match.group(1)
-    difficulty = int(target_match.group(1))
     n = solve_nonce(nonce, difficulty)
     clearance = client.post(
         urljoin(url, "/__c"),
