@@ -366,3 +366,55 @@ def test_main_calibrates_a_difference_only_model(tmp_path: Any) -> None:
         patch("ml_service.training.calibrate._REPORT_SUBDIR", str(report_dir)),
     ):
         assert main(["--model", "run1", "--no-upload"]) == 0
+
+
+# ── the pickled wrapper must be importable by the running service (regression) ─
+
+
+def test_calibrated_predictor_lives_in_an_importable_module() -> None:
+    import inspect
+
+    import ml_service.training.calibrate as calibrate_module
+    from ml_service.models.calibrated import CalibratedPredictor
+
+    # calibrate.py runs as `python -m ...`, so a class defined there pickles as
+    # `__main__.CalibratedPredictor` and the service cannot load the artifact.
+    assert CalibratedPredictor.__module__ == "ml_service.models.calibrated"
+    assert calibrate_module.CalibratedPredictor is CalibratedPredictor
+    assert "class CalibratedPredictor" not in inspect.getsource(calibrate_module)
+
+
+def test_calibrated_predictor_loads_in_a_fresh_interpreter(tmp_path: Any) -> None:
+    import subprocess
+    import sys
+
+    import joblib
+    from sklearn.isotonic import IsotonicRegression
+    from xgboost import XGBClassifier
+
+    from ml_service.models.calibrated import CalibratedPredictor
+
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(200, 1))
+    y = (X[:, 0] + rng.normal(scale=1.0, size=200) > 0).astype(float)
+    base = XGBClassifier(n_estimators=10, max_depth=2, verbosity=0).fit(X, y)
+    raw = base.predict_proba(X)[:, 1]
+    iso = IsotonicRegression(out_of_bounds="clip").fit(raw, y)
+    path = tmp_path / "artifact.joblib"
+    joblib.dump(CalibratedPredictor(base_model=base, calibrator=iso), path)
+
+    # What the service does at startup: a brand-new process that only imports joblib.
+    # (joblib/pickle executes code on load: safe here because the file was just
+    # written by this test; in production the artifact comes from the private
+    # model-artifacts bucket: no storage policies, writable only with the
+    # server-side secret key.)
+    code = (
+        "import joblib, numpy as np;"
+        f"m = joblib.load(r'{path}');"
+        "p = m.predict_proba(np.zeros((1, 1)));"
+        "assert p.shape == (1, 2) and abs(p.sum() - 1) < 1e-9"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
