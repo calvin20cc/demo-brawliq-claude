@@ -1,0 +1,62 @@
+name: Daily Predictions
+
+# Predicts upcoming scheduled fights that have no prediction yet (packages/ml-service,
+# `python -m ml_service.predict_upcoming`). This replaces running the ML service as an
+# always-on server: it loads the newest published model from the private `model-artifacts`
+# Storage bucket, stores a prediction per eligible fight (both fighters need >= 3 prior
+# fights) and exits. Idempotent, so re-running only fills gaps; it also covers fights that
+# existed before the job first ran, which the service's poll loop never did.
+#
+# Runs after the daily ingest (09:00 UTC) so newly ingested fights are covered the same day.
+# Standard GitHub-hosted runners are free for public repositories.
+#
+# Requires the repository secrets SUPABASE_URL and SUPABASE_SECRET_KEY (the sb_secret_… key),
+# already used by the ingest workflow, and a published model (docs/runbook/model-retraining.md).
+
+on:
+  schedule:
+    - cron: "30 9 * * *" # 09:30 UTC, 30 minutes after the daily ingest
+  workflow_dispatch: {} # manual runs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cron-predict-daily
+  cancel-in-progress: false
+
+jobs:
+  predict:
+    name: Predict upcoming fights
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    defaults:
+      run:
+        working-directory: packages/ml-service
+
+    # Actions are pinned to full commit SHAs (tag in the comment): this job holds SUPABASE_SECRET_KEY,
+    # and a mutable tag like @v5 could be repointed at malicious code. Bump deliberately.
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Set up uv (Python 3.12)
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: packages/ml-service/uv.lock
+
+      # Exactly the locked versions: the published model is a pickle and must be loaded under the
+      # scikit-learn/xgboost it was trained with.
+      - name: Install runtime dependencies (locked)
+        run: uv sync --frozen --no-dev
+
+      - name: Predict upcoming fights
+        run: uv run python -m ml_service.predict_upcoming
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          BRAWLIQ_ENV: production
