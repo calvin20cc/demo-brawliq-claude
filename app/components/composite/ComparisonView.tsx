@@ -76,6 +76,11 @@ export function ComparisonView({
   defaultRound,
   className,
 }: ComparisonViewProps) {
+  const favored =
+    prediction !== null && prediction !== undefined
+      ? deriveFavoredFighter(prediction.probFighterA, fighterA.name, fighterB.name)
+      : null;
+
   return (
     <article className={cn("flex flex-col gap-8", className)}>
       {/* Fighter header — two-column at md: */}
@@ -108,16 +113,29 @@ export function ComparisonView({
           cached DB read like every other prediction in this codebase, since any two
           fighters can be compared, not just ones with a real fight between them. */}
       <section aria-label="Fight prediction">
-        {prediction === null || prediction === undefined ? (
+        {prediction === null || prediction === undefined || favored === null ? (
           <NoConfidentPick message="Prediction temporarily unavailable." />
         ) : (
-          <PredictionBar
-            variant="large"
-            {...deriveFavoredFighter(prediction.probFighterA, fighterA.name, fighterB.name)}
-            confidenceLow={prediction.confidenceLow}
-            confidenceHigh={prediction.confidenceHigh}
-            confident={prediction.confident}
-          />
+          <div className="flex flex-col gap-2">
+            {/* PredictionBar's fill always starts at the left regardless of which
+                fighter is favored (it has no notion of "left = fighter A") — this
+                label is the only sighted-user-visible way to know which name the
+                bar's fill actually refers to; the bar's own aria-label duplicates
+                it for screen readers. */}
+            {prediction.confident && (
+              <p className="text-body-sm text-text text-center">
+                <span className="font-medium">{favored.favoredFighterName}</span> favored —{" "}
+                <span className="tabular-nums">{Math.round(favored.probability * 100)}%</span>
+              </p>
+            )}
+            <PredictionBar
+              variant="large"
+              {...favored}
+              confidenceLow={prediction.confidenceLow}
+              confidenceHigh={prediction.confidenceHigh}
+              confident={prediction.confident}
+            />
+          </div>
         )}
       </section>
 

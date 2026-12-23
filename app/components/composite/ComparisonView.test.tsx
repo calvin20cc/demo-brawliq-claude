@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { axe } from "vitest-axe";
 import { describe, expect, it, vi } from "vitest";
 
@@ -174,6 +174,45 @@ describe("ComparisonView — structure", () => {
     expect(
       screen.getByRole("img", { name: /favors max holloway with 70% probability/i })
     ).toBeInTheDocument();
+  });
+
+  // PredictionBar's fill always starts at the left regardless of which fighter is
+  // favored — this visible label is the only sighted-user-visible way to tell which
+  // name the fill refers to (the aria-label alone isn't enough for sighted users).
+  it("shows a visible label naming the favored fighter and percentage", () => {
+    renderInteractive({
+      probFighterA: 0.64,
+      confidenceLow: 0.55,
+      confidenceHigh: 0.73,
+      confident: true,
+    });
+    const predictionSection = screen.getByRole("region", { name: /fight prediction/i });
+    expect(within(predictionSection).getByText("Ilia Topuria")).toBeInTheDocument();
+    expect(within(predictionSection).getByText(/favored/i)).toBeInTheDocument();
+    expect(within(predictionSection).getByText("64%")).toBeInTheDocument();
+  });
+
+  it("shows the visible label for the correct fighter when fighter B is favored", () => {
+    renderInteractive({
+      probFighterA: 0.3,
+      confidenceLow: 0.2,
+      confidenceHigh: 0.4,
+      confident: true,
+    });
+    const predictionSection = screen.getByRole("region", { name: /fight prediction/i });
+    expect(within(predictionSection).getByText("Max Holloway")).toBeInTheDocument();
+    expect(within(predictionSection).getByText("70%")).toBeInTheDocument();
+  });
+
+  it("does not show the favored-fighter label when the prediction is not confident", () => {
+    renderInteractive({
+      probFighterA: 0.5,
+      confidenceLow: 0.45,
+      confidenceHigh: 0.55,
+      confident: false,
+    });
+    const predictionSection = screen.getByRole("region", { name: /fight prediction/i });
+    expect(within(predictionSection).queryByText(/favored/i)).not.toBeInTheDocument();
   });
 });
 
