@@ -71,7 +71,15 @@ def main(argv: list[str] | None = None) -> int:
     fighters_rated = 0
     start = time.monotonic()
     try:
-        for slug in _leagues_to_process(repo, args.league):
+        leagues = _leagues_to_process(repo, args.league)
+    except Exception as exc:
+        status = "failed"
+        log.error("ratings_run_error", error=repr(exc))
+        sentry_sdk.capture_exception(exc)
+        leagues = []
+
+    for slug in leagues:
+        try:
             league_id = repo.resolve_league_id(slug)
             fights = repo.load_completed_fights(league_id)
             history, ratings = compute_ratings(fights)
@@ -86,10 +94,10 @@ def main(argv: list[str] | None = None) -> int:
             # the fight count regardless of outcome type.
             fights_rated += len(history) // 2
             fighters_rated += len(ratings)
-    except Exception as exc:  # a bad league must not take down the whole run
-        status = "failed"
-        log.error("ratings_run_error", error=repr(exc))
-        sentry_sdk.capture_exception(exc)
+        except Exception as exc:  # a bad league must not take down the whole run
+            status = "failed"
+            log.error("ratings_run_error", league=slug, error=repr(exc))
+            sentry_sdk.capture_exception(exc)
 
     duration_seconds = round(time.monotonic() - start, 2)
     log.info(
