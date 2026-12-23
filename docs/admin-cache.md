@@ -17,8 +17,10 @@ the webhook would add latency and a second secret for no safety benefit.
 Validated by `parsePurgeInput()` (`app/lib/ingest/cachePurge.ts`), grep-verified against every
 `cacheTag()` call site in the codebase — **not** an invented list:
 
-- **Known tags** (`KNOWN_TAGS`): `"fighters"`, `"events"`, `"predictions"`. There is no separate
-  `"weight-classes"` tag — the weight-class sitemap is tagged `"events"`.
+- **Known tags** (`KNOWN_TAGS`): `"fighters"`, `"events"`, `"predictions"`, `"ratings"`. There is no
+  separate `"weight-classes"` tag — the weight-class sitemap is tagged `"events"`. There is also no
+  separate `"rankings"` tag — the rankings page and its sitemap are tagged `"ratings"` (shared with
+  Story 7.1's ratings recompute) and `"fighters"`.
 - **Entity tags**: `fighter:<slug>`, `fight:<event-slug>:<matchup-slug>`,
   `event:<slug>`.
 - **Paths**: `/<league>/fighter/<slug>`, `/<league>/fight/<event-slug>/<matchup-slug>`,

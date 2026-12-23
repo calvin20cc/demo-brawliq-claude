@@ -19,6 +19,7 @@ vi.mock("@/app/lib/db/client", () => ({ db: { insert: m.insert } }));
 vi.mock("@/app/lib/db/schema", () => ({ auditLog: {} }));
 
 import { purgeCache } from "./adminCache";
+import { KNOWN_TAGS } from "@/app/lib/ingest/cachePurge";
 
 const ADMIN = "123e4567-e89b-12d3-a456-426614174000";
 
@@ -64,17 +65,17 @@ describe("purgeCache", () => {
     expect(m.revalidatePath).toHaveBeenCalledWith("/ufc/fighter/jon-jones");
   });
 
-  it("all three known tags together require confirmed: true", async () => {
-    const result = await purgeCache({ presetTags: ["fighters", "events", "predictions"] });
+  it("all known tags together require confirmed: true", async () => {
+    const result = await purgeCache({ presetTags: [...KNOWN_TAGS] });
     expect(result).toEqual({ ok: false, error: "confirm-required" });
     expect(m.revalidateTag).not.toHaveBeenCalled();
 
     const confirmed = await purgeCache({
-      presetTags: ["fighters", "events", "predictions"],
+      presetTags: [...KNOWN_TAGS],
       confirmed: true,
     });
     expect(confirmed.ok).toBe(true);
-    expect(m.revalidateTag).toHaveBeenCalledTimes(3);
+    expect(m.revalidateTag).toHaveBeenCalledTimes(KNOWN_TAGS.length);
   });
 
   it("deduplicates tags from free text and presets", async () => {

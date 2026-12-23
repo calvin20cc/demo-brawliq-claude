@@ -26,7 +26,7 @@ function matches(path: string, prefix: string): boolean {
 // Public browse surfaces: `/`, `/{league}/{fighter|event|fight|calibration}[/…]`, `/compare/…`,
 // `/search`. (5.6 review: an explicit list, so /auth/*, 404s and error pages highlight nothing
 // instead of falsely claiming "Explore is the current page".)
-const EXPLORE_LEAGUE_SECTION = /^\/[^/]+\/(?:fighter|event|fight|calibration)(?:\/|$)/;
+const EXPLORE_LEAGUE_SECTION = /^\/[^/]+\/(?:fighter|event|fight|calibration|rankings)(?:\/|$)/;
 
 function isExplorePath(path: string): boolean {
   return (

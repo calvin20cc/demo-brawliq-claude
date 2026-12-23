@@ -9,7 +9,7 @@
 // async functions — a plain string constant there breaks the whole module's exports at build time.
 export const AUDIT_ACTION_CACHE_PURGE = "admin.cache.purge";
 
-export const KNOWN_TAGS = ["fighters", "events", "predictions"] as const;
+export const KNOWN_TAGS = ["fighters", "events", "predictions", "ratings"] as const;
 export type KnownTag = (typeof KNOWN_TAGS)[number];
 
 export const PURGE_MAX_ITEMS = 20;

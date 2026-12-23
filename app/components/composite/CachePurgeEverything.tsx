@@ -6,7 +6,7 @@ import { purgeCacheEverything, type PurgeActionState } from "@/app/actions/admin
 import { AlertDialog } from "@/app/components/atomic/AlertDialog";
 import { Button } from "@/app/components/atomic/Button";
 
-// "Purge everything" (Story 6.3, UX-DR44): all three known tags at once, behind an AlertDialog
+// "Purge everything" (Story 6.3, UX-DR44): all known tags at once, behind an AlertDialog
 // confirmation — a single preset or path purge is already one explicit click and needs none. The
 // form the dialog submits is bound to `confirmed: true`; `purgeCache()` ALSO re-checks that
 // server-side, so the confirmation is never only a client-side gate.
@@ -30,9 +30,9 @@ export function CachePurgeEverything() {
         title="Purge every cache tag?"
         description={
           <p>
-            This purges fighters, events and predictions all at once — every cached page on the site
-            will be rebuilt on its next request. Consider a single preset instead if you only need
-            to fix one thing.
+            This purges every known cache tag at once — every cached page on the site will be
+            rebuilt on its next request. Consider a single preset instead if you only need to fix
+            one thing.
           </p>
         }
         cancelLabel="Cancel"

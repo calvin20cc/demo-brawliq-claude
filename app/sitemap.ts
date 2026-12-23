@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { getSitemapFighters } from "@/app/lib/db/queries/fighters";
 import { getSitemapEvents } from "@/app/lib/db/queries/events";
 import { getSitemapFights, getSitemapWeightClasses } from "@/app/lib/db/queries/fight";
+import { getSitemapLeagues } from "@/app/lib/db/queries/rankings";
 import { LEGAL, staticSitemapPaths } from "@/app/lib/legal/legal";
 
 // Google's hard limit per sitemap file. generateSitemaps splits the fighter
@@ -29,6 +30,7 @@ export async function generateSitemaps() {
     { id: "events-0" },
     { id: "fights-0" },
     { id: "weight-classes" },
+    { id: "rankings" },
     // The policy pages only join the sitemap once the legal facts are real (Story 5.10); until then
     // no empty /sitemap/static.xml is advertised.
     ...(staticSitemapPaths().length > 0 ? [{ id: "static" }] : []),
@@ -90,6 +92,15 @@ export default async function sitemap(props: {
       url: `${base}/${wc.leagueSlug}/fighter?weightClass=${encodeURIComponent(wc.weightClass)}`,
       changeFrequency: "weekly" as const,
       priority: 0.5,
+    }));
+  }
+
+  if (id === "rankings") {
+    const leagueSlugs = await getSitemapLeagues();
+    return leagueSlugs.map((slug) => ({
+      url: `${base}/${slug}/rankings`,
+      changeFrequency: "daily" as const,
+      priority: 0.6,
     }));
   }
 

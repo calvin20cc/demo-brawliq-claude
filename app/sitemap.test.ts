@@ -10,10 +10,14 @@ vi.mock("@/app/lib/db/queries/fight", () => ({
   getSitemapFights: vi.fn(),
   getSitemapWeightClasses: vi.fn(),
 }));
+vi.mock("@/app/lib/db/queries/rankings", () => ({
+  getSitemapLeagues: vi.fn(),
+}));
 
 import { getSitemapFighters } from "@/app/lib/db/queries/fighters";
 import { getSitemapEvents } from "@/app/lib/db/queries/events";
 import { getSitemapFights, getSitemapWeightClasses } from "@/app/lib/db/queries/fight";
+import { getSitemapLeagues } from "@/app/lib/db/queries/rankings";
 import sitemap, { generateSitemaps } from "@/app/sitemap";
 
 afterEach(() => {
@@ -38,7 +42,7 @@ const WEIGHT_CLASS = { weightClass: "Light Heavyweight", leagueSlug: "ufc" };
 // ── generateSitemaps ──────────────────────────────────────────────────────────
 
 describe("generateSitemaps", () => {
-  it("returns fighters-0, events-0, fights-0, weight-classes (and static only once the legal facts are ready)", async () => {
+  it("returns fighters-0, events-0, fights-0, weight-classes, rankings (and static only once the legal facts are ready)", async () => {
     vi.mocked(getSitemapFighters).mockResolvedValue([FIGHTER]);
     const ids = await generateSitemaps();
     const { LEGAL_READY } = await import("@/app/lib/legal/legal");
@@ -47,6 +51,7 @@ describe("generateSitemaps", () => {
       { id: "events-0" },
       { id: "fights-0" },
       { id: "weight-classes" },
+      { id: "rankings" },
       ...(LEGAL_READY ? [{ id: "static" }] : []),
     ]);
   });
@@ -230,6 +235,34 @@ describe("sitemap — weight-classes", () => {
   it("returns empty array when there are no weight classes", async () => {
     vi.mocked(getSitemapWeightClasses).mockResolvedValue([]);
     const result = await sitemap({ id: Promise.resolve("weight-classes") });
+    expect(result).toHaveLength(0);
+  });
+});
+
+// ── rankings section ──────────────────────────────────────────────────────────
+
+describe("sitemap — rankings", () => {
+  it("constructs one rankings URL per league, dynamically enumerated", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://brawliq.com");
+    vi.mocked(getSitemapLeagues).mockResolvedValue(["ufc", "bellator"]);
+    const result = await sitemap({ id: Promise.resolve("rankings") });
+    expect(result).toEqual([
+      {
+        url: "https://brawliq.com/ufc/rankings",
+        changeFrequency: "daily",
+        priority: 0.6,
+      },
+      {
+        url: "https://brawliq.com/bellator/rankings",
+        changeFrequency: "daily",
+        priority: 0.6,
+      },
+    ]);
+  });
+
+  it("returns empty array when there are no leagues", async () => {
+    vi.mocked(getSitemapLeagues).mockResolvedValue([]);
+    const result = await sitemap({ id: Promise.resolve("rankings") });
     expect(result).toHaveLength(0);
   });
 });

@@ -61,6 +61,24 @@ describe("FilterChips", () => {
         expect(screen.queryByRole("button", { name: wc })).not.toBeInTheDocument();
       });
     });
+
+    it("omits gender chips when showGender is false", () => {
+      render(<FilterChips weightClasses={WEIGHT_CLASSES} showGender={false} />);
+      expect(screen.queryByRole("button", { name: "Men" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Women" })).not.toBeInTheDocument();
+    });
+
+    it("omits status chips when showStatus is false", () => {
+      render(<FilterChips weightClasses={WEIGHT_CLASSES} showStatus={false} />);
+      expect(screen.queryByRole("button", { name: "Active" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Retired" })).not.toBeInTheDocument();
+    });
+
+    it("renders weight class chips alone when both gender and status are hidden", () => {
+      render(<FilterChips weightClasses={WEIGHT_CLASSES} showGender={false} showStatus={false} />);
+      expect(screen.getByRole("button", { name: "Lightweight" })).toBeInTheDocument();
+      expect(screen.getAllByRole("button")).toHaveLength(WEIGHT_CLASSES.length);
+    });
   });
 
   describe("aria-pressed state", () => {

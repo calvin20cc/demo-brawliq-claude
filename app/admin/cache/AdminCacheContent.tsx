@@ -8,6 +8,7 @@ const TAG_LABEL: Record<(typeof KNOWN_TAGS)[number], string> = {
   fighters: "fighters",
   events: "events",
   predictions: "predictions",
+  ratings: "ratings",
 };
 
 // The per-request part of /admin/cache (Story 6.3). Re-checks admin status itself — a layout does
@@ -42,8 +43,8 @@ export async function AdminCacheContent() {
           Purge everything
         </h2>
         <p className="text-text-muted text-sm">
-          Purges all three known tags at once. Every cached page rebuilds on its next request —
-          confirm before using this.
+          Purges all known tags at once. Every cached page rebuilds on its next request — confirm
+          before using this.
         </p>
         <CachePurgeEverything />
       </section>

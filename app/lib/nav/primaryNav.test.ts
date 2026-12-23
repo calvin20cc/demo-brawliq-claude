@@ -27,6 +27,8 @@ describe("getActiveNavKey", () => {
     ["/ufc/event/ufc-300", "explore"],
     ["/ufc/fight/ufc-300/a-vs-b", "explore"],
     ["/ufc/calibration", "explore"],
+    ["/ufc/rankings", "explore"],
+    ["/ufc/rankings/", "explore"],
     ["/ufc/event/", "explore"],
     ["/compare/ufc/a/b", "explore"],
     ["/search", "explore"],
