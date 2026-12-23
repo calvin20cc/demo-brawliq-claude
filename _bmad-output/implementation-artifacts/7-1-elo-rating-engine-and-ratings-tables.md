@@ -1,6 +1,6 @@
 # Story 7.1: Elo Rating Engine and Ratings Tables
 
-**Status:** review
+**Status:** done
 **Epic:** 7 — Fighter Elo Ratings & Rankings (Growth, pulled forward)
 **Story Key:** 7-1-elo-rating-engine-and-ratings-tables
 
@@ -289,3 +289,19 @@ so pages are stable. `FakeDB` gained `.order()`/`.range()` support
 (`test_load_completed_fights_pages_past_the_default_row_cap`) shrinks the page size and asserts
 every row of a > 1-page fixture is still returned. Full gate re-run clean (118 Python tests, up
 from 117; ruff/black/mypy strict clean).
+
+### Code Review (review → done)
+
+Medium-effort review of both commits (`6adbc0d` feat + `4117717` fix) found no issues in the
+first pass over the migration/schema/CLI/workflow, and one **important** bug on a second pass
+focused on `ratings.py`/`elo.py`/`db.py`: `main()`'s try/except wrapped the entire
+multi-league loop, so a league that errored silently skipped every league processed after it —
+contradicting the except clause's own comment ("a bad league must not take down the whole
+run"). Fixed in `8c032df`: the try/except moved inside the per-league loop (each league caught,
+logged, and reported to Sentry independently; overall run still exits non-zero and reports
+`failed` if any league errored), plus a new regression test
+(`test_a_failure_in_one_league_does_not_skip_the_others`) proving a later league still gets
+rated when an earlier one fails. Full Python gate re-run clean (119 tests, up from 118;
+ruff/black/mypy strict clean). Remaining nits (missing `search_path` hardening on
+`replace_fighter_ratings()`, an events query that scales with total events rather than only the
+fights in scope) were minor and left as-is.
