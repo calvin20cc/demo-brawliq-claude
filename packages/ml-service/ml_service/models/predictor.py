@@ -177,7 +177,13 @@ def _fetch_current_elo_rating(fighter_id: str, db: Client) -> float | None:
         .maybe_single()
         .execute()
     )
-    data: Row | None = cast(Row | None, result.data)  # type: ignore[union-attr]
+    # postgrest's maybe_single().execute() returns None itself (not a response with
+    # data=None) when zero rows match — unlike _fetch_fighter_history's `fighters`
+    # lookup, which is FK-guaranteed to always find a row, fighter_ratings has no
+    # such guarantee (a fighter with no rated fights never gets one).
+    if result is None:
+        return None
+    data: Row | None = cast(Row | None, result.data)
     if not data:
         return None
     return float(data["rating"])

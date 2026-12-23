@@ -115,6 +115,18 @@ def test_fetch_current_elo_rating_returns_value() -> None:
 
 
 def test_fetch_current_elo_rating_returns_none_when_no_row() -> None:
+    # postgrest's maybe_single().execute() returns None itself (not a response
+    # object with data=None) when zero rows match — regression test for the
+    # AttributeError this caused in predict_upcoming.py against live data
+    # (a fighter with no fighter_ratings row, e.g. never had a rated fight).
+    mock_db = MagicMock()
+    chain = mock_db.table.return_value.select.return_value.eq.return_value
+    chain.maybe_single.return_value.execute.return_value = None
+    result = _fetch_current_elo_rating("fighter-1", mock_db)
+    assert result is None
+
+
+def test_fetch_current_elo_rating_returns_none_when_data_is_none() -> None:
     mock_db = MagicMock()
     chain = mock_db.table.return_value.select.return_value.eq.return_value
     chain.maybe_single.return_value.execute.return_value.data = None
