@@ -27,6 +27,13 @@ describe("robots", () => {
     expect(rules!.disallow).toContain("/account");
   });
 
+  it("does NOT name /admin: robots.txt is public and would announce the route (noindex + the proxy keep it out)", () => {
+    const result = robots();
+    const rules = Array.isArray(result.rules) ? result.rules[0] : result.rules;
+    const disallow = ([] as string[]).concat(rules!.disallow ?? []);
+    expect(disallow.some((d) => d.includes("admin"))).toBe(false);
+  });
+
   it("does NOT disallow the public policy pages /privacy and /terms", () => {
     const result = robots();
     const rules = Array.isArray(result.rules) ? result.rules[0] : result.rules;

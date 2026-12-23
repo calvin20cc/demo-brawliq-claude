@@ -51,6 +51,12 @@ describe("generateSitemaps", () => {
     ]);
   });
 
+  it("never emits an admin sitemap (the admin area is not advertised)", async () => {
+    vi.mocked(getSitemapFighters).mockResolvedValue([FIGHTER]);
+    const ids = (await generateSitemaps()).map((s) => String(s.id));
+    expect(ids.some((id) => id.includes("admin"))).toBe(false);
+  });
+
   it("always includes fighters-0 even when the fighter list is empty", async () => {
     vi.mocked(getSitemapFighters).mockResolvedValue([]);
     const ids = await generateSitemaps();

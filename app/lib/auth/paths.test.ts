@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { afterEach } from "vitest";
 import {
   DEFAULT_POST_SIGNIN_PATH,
+  isAdminPath,
   isProtectedPath,
   normalizePathname,
   safeNextPath,
@@ -129,4 +130,51 @@ describe("siteOrigin", () => {
       expect(siteOrigin("http://localhost:3000/x")).toBe("http://localhost:3000");
     }
   );
+});
+
+describe("isAdminPath", () => {
+  it.each([
+    "/admin",
+    "/admin/",
+    "/admin/ingest",
+    "/admin/a/b/c",
+    "/%61dmin",
+    "//admin",
+    "/admin//x",
+  ])("matches %s", (p) => {
+    expect(isAdminPath(p)).toBe(true);
+  });
+
+  it.each(["/", "/administrator", "/adminx", "/admins/x", "/home", "/ufc/admin", "/api/admin"])(
+    "does not match %s",
+    (p) => {
+      expect(isAdminPath(p)).toBe(false);
+    }
+  );
+
+  it.each(["/%61dmin/x%", "/%61dmin/%E0%A4%A", "/admin/%", "/%61dmin/ingest%"])(
+    "still matches when another segment has malformed percent-encoding: %s",
+    (p) => {
+      expect(isAdminPath(p)).toBe(true);
+    }
+  );
+
+  it("does not treat a different segment name as admin (`admin%` is not `admin`)", () => {
+    expect(isAdminPath("/%61dmin%")).toBe(false);
+  });
+
+  it("is not a protected (sign-in redirect) path — that would reveal the route", () => {
+    expect(isProtectedPath("/admin")).toBe(false);
+  });
+});
+
+describe("normalizePathname — malformed escapes", () => {
+  it("decodes the good segments even when one is malformed", () => {
+    expect(normalizePathname("/%61dmin/x%")).toBe("/admin/x%");
+    expect(normalizePathname("/%68ome/%E0%A4%A")).toBe("/home/%E0%A4%A");
+  });
+
+  it("applies to the protected-path rule too", () => {
+    expect(isProtectedPath("/%68ome/x%")).toBe(true);
+  });
 });

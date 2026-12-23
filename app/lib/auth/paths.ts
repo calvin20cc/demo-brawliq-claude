@@ -5,8 +5,13 @@
 // view (Story 5.5; it was "/" until /home existed).
 export const DEFAULT_POST_SIGNIN_PATH = "/home";
 
-// Pages that require a signed-in user. /admin/* gating is Story 6.1, not here.
+// Pages that require a signed-in user. /admin is deliberately NOT here: a protected path sends
+// signed-out visitors to /auth/signin?next=…, which would reveal that /admin exists. Admin gating
+// is its own rule (isAdminPath + isAdminClaims in the proxy, Story 6.1): everyone who is not an
+// admin gets the same redirect to "/".
 export const PROTECTED_PREFIXES = ["/home", "/follows", "/account"] as const;
+
+export const ADMIN_PREFIX = "/admin";
 
 const MAX_NEXT_LENGTH = 2048;
 
@@ -18,25 +23,42 @@ function hasBackslashOrControlChar(value: string): boolean {
   return false;
 }
 
+// Decode what can be decoded. A fully valid value decodes normally; if the value has a malformed
+// escape (`%61dmin%`), the valid ASCII escapes are still decoded one by one (`admin%`) so a stray
+// `%` can never keep a protected segment looking different from what Next would route.
 function safeDecode(value: string): string {
   try {
     return decodeURIComponent(value);
   } catch {
-    return value;
+    return value.replace(/%([0-7][0-9a-f])/gi, (_m, hex: string) =>
+      String.fromCharCode(parseInt(hex, 16))
+    );
   }
 }
 
 // Next decodes the path when routing, so `/%68ome` reaches /home — match on the decoded form, with
 // repeated slashes collapsed and a trailing slash dropped. Shared by the proxy's protected-path
 // check and the nav's active-tab rule so the two can never disagree.
+//
+// Decoded SEGMENT BY SEGMENT: one malformed escape (`/%61dmin/x%`) must not leave the whole path
+// undecoded — that would let `/%61dmin` slip past the admin/protected checks. A segment that fails
+// to decode keeps its raw text; the rest of the path is still normalised.
 export function normalizePathname(pathname: string): string {
-  const path = safeDecode(pathname).replace(/\/{2,}/g, "/");
+  const decoded = pathname.split("/").map(safeDecode).join("/");
+  const path = decoded.replace(/\/{2,}/g, "/");
   return path.length > 1 ? path.replace(/\/+$/, "") : path;
 }
 
 export function isProtectedPath(pathname: string): boolean {
   const path = normalizePathname(pathname);
   return PROTECTED_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+}
+
+// True for /admin and anything under it, on the decoded/normalised path (so `/%61dmin`, `//admin`
+// and `/admin/` are all caught). `/administrator` is NOT an admin path.
+export function isAdminPath(pathname: string): boolean {
+  const path = normalizePathname(pathname);
+  return path === ADMIN_PREFIX || path.startsWith(`${ADMIN_PREFIX}/`);
 }
 
 // `next` round-trips through the OAuth flow as a query param, so it is attacker-controlled.

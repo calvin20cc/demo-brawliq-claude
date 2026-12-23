@@ -213,3 +213,129 @@ describe("proxy config.matcher", () => {
     "/manifest.webmanifest",
   ])("skips %s", (p) => expect(matcher.test(p)).toBe(false));
 });
+
+describe("updateSession — admin gate (Story 6.1)", () => {
+  const adminClaims = { sub: "u", role: "authenticated", app_metadata: { role: "admin" } };
+
+  function expectHomeRedirect(res: Response, status = 307) {
+    expect(res.status).toBe(status);
+    const location = new URL(res.headers.get("location")!);
+    expect(location.pathname).toBe("/");
+    expect(location.search).toBe("");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("sends a signed-out visitor to / — never to /auth/signin (no existence leak)", async () => {
+    mockGetClaims.mockResolvedValue({ data: null, error: null });
+    expectHomeRedirect(await updateSession(req("/admin")));
+  });
+
+  it("sends a signed-in non-admin to /", async () => {
+    expectHomeRedirect(await updateSession(req("/admin/ingest")));
+  });
+
+  it("lets an admin through", async () => {
+    mockGetClaims.mockResolvedValue({ data: { claims: adminClaims }, error: null });
+    const res = await updateSession(req("/admin/ingest"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("location")).toBeNull();
+  });
+
+  it("does not trust user_metadata.role", async () => {
+    mockGetClaims.mockResolvedValue({
+      data: { claims: { sub: "u", user_metadata: { role: "admin" } } },
+      error: null,
+    });
+    expectHomeRedirect(await updateSession(req("/admin")));
+  });
+
+  it("does not trust a top-level role claim", async () => {
+    mockGetClaims.mockResolvedValue({ data: { claims: { sub: "u", role: "admin" } }, error: null });
+    expectHomeRedirect(await updateSession(req("/admin")));
+  });
+
+  it("fails closed when getClaims throws", async () => {
+    mockGetClaims.mockRejectedValue(new Error("JWKS unreachable"));
+    expectHomeRedirect(await updateSession(req("/admin")));
+  });
+
+  it("uses 303 for a non-GET so the retry is a GET", async () => {
+    const res = await updateSession(
+      new NextRequest("http://localhost:3000/admin/x", { method: "POST" })
+    );
+    expectHomeRedirect(res, 303);
+  });
+
+  it.each(["/admin/", "/admin/a/b/c", "/%61dmin", "//admin", "/admin//x"])(
+    "gates the path variant %s",
+    async (p) => {
+      expectHomeRedirect(await updateSession(req(p)));
+    }
+  );
+
+  it("does not gate /administrator", async () => {
+    const res = await updateSession(req("/administrator"));
+    expect(res.status).toBe(200);
+  });
+
+  it("leaves the protected-path rule unchanged (sign-in redirect with next)", async () => {
+    mockGetClaims.mockResolvedValue({ data: null, error: null });
+    const res = await updateSession(req("/home"));
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/auth/signin");
+  });
+
+  it("logs WHY a signed-in user was bounced (stale token), without logging claims", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await updateSession(req("/admin"));
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toMatch(/no admin claim/);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("user-1");
+  });
+
+  it("logs a getClaims error (it does not throw) as its own reason", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mockGetClaims.mockResolvedValue({ data: null, error: new Error("jwks") });
+    await updateSession(req("/admin"));
+    expect(String(warn.mock.calls[0]![0])).toMatch(/getClaims returned an error/);
+  });
+
+  it("does not warn for a signed-out visitor (that is just a normal bounce)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mockGetClaims.mockResolvedValue({ data: null, error: null });
+    await updateSession(req("/admin"));
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("marks an admin's /admin response private, no-store", async () => {
+    mockGetClaims.mockResolvedValue({ data: { claims: adminClaims }, error: null });
+    const res = await updateSession(req("/admin/x"));
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("does not touch Cache-Control on non-admin paths", async () => {
+    const res = await updateSession(req("/ufc/fighter/x"));
+    expect(res.headers.get("cache-control")).toBeNull();
+  });
+
+  it("carries refreshed cookies and headers onto the admin redirect", async () => {
+    mockCreateServerClient.mockReturnValue({
+      auth: {
+        getClaims: async () => {
+          adapter().cookies.setAll(
+            [{ name: "sb-x-auth-token", value: "fresh", options: { httpOnly: true } }],
+            { "X-Test": "1" }
+          );
+          return { data: { claims: { sub: "u" } }, error: null };
+        },
+      },
+    });
+    const res = await updateSession(req("/admin"));
+    expect(res.status).toBe(307);
+    expect(res.cookies.get("sb-x-auth-token")?.value).toBe("fresh");
+    expect(res.headers.get("x-test")).toBe("1");
+  });
+});

@@ -160,6 +160,18 @@ Four primary destinations, defined once in `app/lib/nav/primaryNav.ts`: **Home**
 7. `/account` shows your email; **Sign out** signs you out.
 8. Tab through the bar with a keyboard: each link shows the gold focus ring.
 
+## Admin gating (Story 6.1)
+
+- Admin = verified JWT `app_metadata.role === "admin"` (`isAdminClaims`, `app/lib/auth/adminClaims.ts`). Not the
+  top-level `role` claim (reserved Postgres role) and never `user_metadata`.
+- `proxy.ts` gates `/admin` and `/admin/**` (`isAdminPath`): signed-out and non-admin visitors alike are redirected to
+  `/` (no sign-in redirect, so the route is not revealed). Fails closed if `getClaims()` throws.
+- The proxy matcher excludes `/api/*`: admin Route Handlers must call `requireAdminAction()` themselves.
+- `requireAdmin()` (pages/layouts, redirects to `/`) and `requireAdminAction()` (Server Actions/Route Handlers; also
+  re-reads the role from the DB so a revoked admin is denied immediately) live in `app/lib/auth/admin.ts`.
+- Every role grant/revoke is audited by a trigger on `auth.users` (`admin.role.granted` / `admin.role.revoked`).
+- How to grant/revoke/verify: `docs/runbook/admin-access.md`.
+
 ## Supabase Redirect URLs
 
 `/auth/callback` must be allowed in Supabase Dashboard → Authentication → URL Configuration → **Redirect URLs**,
