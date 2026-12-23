@@ -125,8 +125,14 @@ const DATA_SCHEDULED: FightPageData = {
     fighter: FIGHTER_A,
     record: RECORD_A,
     careerStats: { ...ZERO_STATS, sigStrikesLanded: 300, knockdowns: 8 },
+    preFightRating: 1650,
   },
-  fighterB: { fighter: FIGHTER_B, record: RECORD_B, careerStats: ZERO_STATS },
+  fighterB: {
+    fighter: FIGHTER_B,
+    record: RECORD_B,
+    careerStats: ZERO_STATS,
+    preFightRating: 1500,
+  },
   prediction: null,
   calibration: null,
   outcome: null,
@@ -477,6 +483,44 @@ describe("FightPageTemplate prediction_view marker (Story 5.10)", () => {
     withPrediction.unmount();
     const without = render(<FightPageTemplate data={DATA_SCHEDULED} />);
     expect(without.container.querySelector("span[hidden][aria-hidden='true']")).toBeNull();
+  });
+});
+
+describe("FightPageTemplate pre-fight rating", () => {
+  it("renders rounded pre-fight ratings for both fighters when both are rated", () => {
+    render(<FightPageTemplate data={DATA_SCHEDULED} />);
+    expect(screen.getByText("Pre-fight Rating")).toBeInTheDocument();
+    expect(screen.getByText("1650")).toBeInTheDocument();
+    expect(screen.getByText("1500")).toBeInTheDocument();
+  });
+
+  it("shows 'Unrated' for a fighter with no pre-fight rating", () => {
+    const data: FightPageData = {
+      ...DATA_SCHEDULED,
+      fighterA: { ...DATA_SCHEDULED.fighterA, preFightRating: null },
+    };
+    render(<FightPageTemplate data={data} />);
+    expect(screen.getByText("Unrated")).toBeInTheDocument();
+    expect(screen.getByText("1500")).toBeInTheDocument();
+  });
+
+  it("shows 'Unrated' for both fighters when neither is rated", () => {
+    const data: FightPageData = {
+      ...DATA_SCHEDULED,
+      fighterA: { ...DATA_SCHEDULED.fighterA, preFightRating: null },
+      fighterB: { ...DATA_SCHEDULED.fighterB, preFightRating: null },
+    };
+    render(<FightPageTemplate data={data} />);
+    expect(screen.getAllByText("Unrated")).toHaveLength(2);
+  });
+
+  it("passes axe a11y with an Unrated pre-fight rating", async () => {
+    const data: FightPageData = {
+      ...DATA_SCHEDULED,
+      fighterA: { ...DATA_SCHEDULED.fighterA, preFightRating: null },
+    };
+    const { container } = render(<FightPageTemplate data={data} />);
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 

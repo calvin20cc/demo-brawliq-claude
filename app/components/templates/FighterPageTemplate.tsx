@@ -1,4 +1,5 @@
 import { FighterAvatar, FighterAvatarSkeleton } from "@/app/components/atomic/FighterAvatar";
+import { RatingSparkline, RatingSparklineSkeleton } from "@/app/components/atomic/RatingSparkline";
 import { StatGrid, StatGridSkeleton } from "@/app/components/atomic/StatGrid";
 import { StatRow, StatRowSkeleton } from "@/app/components/atomic/StatRow";
 import { Suspense } from "react";
@@ -8,6 +9,7 @@ import { FollowButtonFallback } from "@/app/components/atomic/FollowButtonFallba
 import { FollowButtonSlot } from "@/app/components/composite/FollowButtonSlot";
 import { cn } from "@/app/lib/utils/cn";
 import type { CareerStats, FighterPageData, RecentFight } from "@/app/lib/db/queries/fighters";
+import type { FighterRatingSummary } from "@/app/lib/db/queries/rankings";
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
@@ -61,6 +63,42 @@ function Hero({
         />
       </Suspense>
       <CompareWithPicker league={league} fighterSlug={fighterSlug} />
+    </section>
+  );
+}
+
+function RatingSection({ rating }: { rating: FighterRatingSummary | null }) {
+  if (rating === null) {
+    return (
+      <section aria-label="Pound-for-pound rating" className="flex flex-col gap-3">
+        <h2 className="font-display text-h3 text-text">Rating</h2>
+        <p className="text-text-muted text-body-sm">Unrated — not enough rated fights yet.</p>
+      </section>
+    );
+  }
+
+  const rankLabel = (rank: number | null) => (rank === null ? "Not currently ranked" : `#${rank}`);
+
+  return (
+    <section aria-label="Pound-for-pound rating" className="flex flex-col gap-3">
+      <h2 className="font-display text-h3 text-text">Rating</h2>
+      <div className="bg-surface flex flex-wrap items-center gap-6 rounded p-4">
+        <div>
+          <p className="text-text-muted text-body-sm">Rating</p>
+          <p className="text-stat text-text tabular-nums">{Math.round(rating.rating)}</p>
+        </div>
+        <div>
+          <p className="text-text-muted text-body-sm">P4P Rank</p>
+          <p className="text-stat text-text tabular-nums">{rankLabel(rating.overallRank)}</p>
+        </div>
+        {rating.weightClass && (
+          <div>
+            <p className="text-text-muted text-body-sm">{rating.weightClass} Rank</p>
+            <p className="text-stat text-text tabular-nums">{rankLabel(rating.weightClassRank)}</p>
+          </div>
+        )}
+        {rating.history.length >= 2 && <RatingSparkline points={rating.history} />}
+      </div>
     </section>
   );
 }
@@ -189,6 +227,7 @@ export function FighterPageTemplate({ data, league, className }: FighterPageTemp
         league={league}
         fighterSlug={fighter.slug}
       />
+      <RatingSection rating={data.rating} />
       <CareerStatsSection stats={careerStats} fightCount={completedFightCount} />
       <RecentFightsSection recentFights={recentFights} fighterName={fighter.fullName} />
     </article>
@@ -207,6 +246,15 @@ export function FighterPageTemplateSkeleton() {
           <span className="bg-surface-2 h-7 w-48 animate-pulse rounded" />
           <span className="bg-surface-2 h-4 w-24 animate-pulse rounded" />
           <span className="bg-surface-2 h-4 w-20 animate-pulse rounded" />
+        </div>
+      </section>
+      {/* Rating skeleton */}
+      <section className="flex flex-col gap-3">
+        <span className="bg-surface-2 h-6 w-24 animate-pulse rounded" />
+        <div className="bg-surface flex items-center gap-6 rounded p-4">
+          <span className="bg-surface-2 h-9 w-16 animate-pulse rounded" />
+          <span className="bg-surface-2 h-9 w-16 animate-pulse rounded" />
+          <RatingSparklineSkeleton />
         </div>
       </section>
       {/* Stats skeleton */}

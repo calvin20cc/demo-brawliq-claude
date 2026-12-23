@@ -112,7 +112,12 @@ This document provides the complete epic and story breakdown for **demo-brawliq-
 - FR41 [Growth]: An authenticated user can ask a natural-language question of the data and receive an answer grounded in the database.
 - FR42 [Growth]: An authenticated user can request a narrative explanation of a matchup or prediction; the system refuses to generate when supporting data is insufficient.
 
-**Total: 42 FRs** (24 MVP, 11 Growth, 3 Vision, 4 structural/constraint).
+**Rankings & Ratings**
+
+- FR43 [Growth]: A fan can view an Elo-based fighter ranking for a league, filterable by weight class, computed from completed fight results.
+- FR44 [Growth]: A fan can see a fighter's current Elo rating, rank, and rating history on their profile, and each fighter's pre-fight rating on a fight page. Ratings are presented as rankings only — never as odds or betting lines (FR27).
+
+**Total: 44 FRs** (24 MVP, 13 Growth, 3 Vision, 4 structural/constraint).
 
 ### NonFunctional Requirements
 
@@ -382,8 +387,10 @@ Actionable UX design requirements extracted from the UX Design Specification. Ea
 | FR40 (save/load custom views) | Epic G3 | Growth |
 | FR41 (NL queries) | Epic G4 | Growth |
 | FR42 (narrative explainer) | Epic G4 | Growth |
+| FR43 (Elo ranking page) | Epic 7 | Growth, pulled forward |
+| FR44 (Elo on fighter + fight pages) | Epic 7 | Growth, pulled forward |
 
-All 42 FRs mapped. Four are split across epics (FR7, FR11, FR18, FR21) — schema/structure lands earlier; full feature lands later.
+All 44 FRs mapped. Four are split across epics (FR7, FR11, FR18, FR21) — schema/structure lands earlier; full feature lands later.
 
 ## Epic List
 
@@ -425,6 +432,12 @@ Visitors create accounts via Google OAuth, follow fighters and fights, and retur
 Internal admin dashboard for ingest job status, manual re-run of failed scrapes, selective cache/CDN purge, and the audit log viewer. Closes Journey 5 (Priya the data ops engineer). Internal users only; RBAC-gated.
 
 **FRs covered:** FR3, FR4, FR5, FR6, FR7 (audit log viewer surface complete).
+
+#### Epic 7: Fighter Elo Ratings & Rankings (Growth, pulled forward)
+
+Every fighter gets an Elo rating computed chronologically from completed fights. Fans can browse a ranking by league and weight class, see a fighter's current rating, rank and rating history on their profile, and see each fighter's pre-fight rating on fight pages. Ratings are computed by the Python ingest worker after each successful ingest and stored in new tables; the web layer only reads them. Optionally (Story 7.4) the pre-fight Elo difference becomes an ML feature, subject to the existing launch gate.
+
+**FRs covered:** FR43, FR44. **Constraints honored:** FR27 (ratings are rankings, never odds).
 
 ### Growth Epics (post-MVP)
 
@@ -1468,6 +1481,74 @@ So that **I can resolve incidents without needing to reverse-engineer the archit
 **And** each runbook documents detection, immediate-action steps, the admin UI surfaces involved, and post-incident hygiene (audit log entry, regression test if applicable)
 **And** Sentry alert messages link to the relevant runbook URL in the public repo
 **And** the runbook is reviewed against an actual incident at least once (Journey 5: Priya's scenario) and updated
+
+## Epic 7: Fighter Elo Ratings & Rankings
+
+Elo ratings computed from completed fights, a rankings page, and rating display on fighter and fight pages.
+
+### Story 7.1: Elo Rating Engine and Ratings Tables
+
+As a **fan**,
+I want **every fighter to have a rating that reflects who they have beaten and lost to**,
+So that **rankings are grounded in real results rather than raw win-loss records** (FR43, FR44 foundation).
+
+**Acceptance Criteria:**
+
+**Given** completed fights exist in `fights` (status `completed`, ordered by `events.eventDate`, then `boutOrder`)
+**When** the Elo engine runs for a league
+**Then** every fighter starts at 1500 and each decisive fight updates both fighters using the standard Elo expected-score formula with a configurable K-factor (default 32), with a finish-method multiplier (KO/TKO/submission) kept as a named, documented constant
+**And** draws score 0.5 for each fighter, and no-contests and cancelled fights do not change any rating
+**And** results are applied strictly in chronological order and the computation is a deterministic, idempotent full recompute (re-running on unchanged data yields identical rows)
+**And** a new `fighter_rating_history` table stores one row per fighter per rated fight (`fight_id`, `fighter_id`, `rating_before`, `rating_after`, `k_factor`, `league_id`, `data_source`) and a `fighter_ratings` table stores the current rating, `rated_fights` count and `last_fought_at` per fighter, both following the league_id + data_source fact-table convention (AR7, AR8)
+**And** both tables ship via a hand-authored additive SQL migration with RLS enabled, public read policy, writes through service role only, and the `set_updated_at` trigger
+**And** `python -m ingest.ratings` (or equivalent CLI entry) runs the engine and the daily ingest workflow invokes it after a successful ingest
+**And** the engine is a pure function covered by unit tests (win, loss, draw, no-contest, finish multiplier, chronology, idempotency) and the Python gate (ruff, black, mypy strict, pytest) stays green
+
+### Story 7.2: Rankings Page at /[league]/rankings
+
+As a **fan**,
+I want **a ranked list of fighters, filterable by weight class**,
+So that **I can see who is performing best right now** (FR43).
+
+**Acceptance Criteria:**
+
+**Given** `fighter_ratings` is populated (Story 7.1)
+**When** I navigate to `/[league]/rankings`
+**Then** the page server-renders a ranked list (rank, fighter, rating, record, last fight date) for active fighters with at least the minimum rated-fights threshold and a fight within the activity window (both named constants)
+**And** I can filter by weight class via URL params (matching the `/[league]/fighter` directory chip pattern), where a fighter belongs to the weight class of their most recent rated fight
+**And** an unknown league returns `notFound()`, and zero ranked fighters renders a calm empty state
+**And** the query is a `"use cache"` function tagged for ratings and fighters with `cacheLife("hours")`, and the ingest revalidation path purges it after ratings change
+**And** the route is added to the sitemap and to the Explore nav-matching pattern
+**And** no odds, betting, or sportsbook language or links appear (FR27), and the new UI passes axe-core with no violations
+
+### Story 7.3: Show Elo on Fighter and Fight Pages
+
+As a **fan**,
+I want **to see a fighter's rating, rank, and rating history on their profile, and both fighters' pre-fight ratings on a fight page**,
+So that **I can judge a matchup at a glance** (FR44).
+
+**Acceptance Criteria:**
+
+**Given** ratings and history exist for a fighter
+**When** I open `/[league]/fighter/[slug]`
+**Then** the profile shows current rating, overall and weight-class rank, and a rating-history sparkline built from `fighter_rating_history`
+**And** a fighter with fewer than the minimum rated fights shows "Unrated" rather than a misleading number
+**And** the fight page shows each fighter's rating immediately before that fight (from `rating_before`), never the post-fight rating for a completed fight
+**And** existing fighter and fight page behavior and tests are unchanged, and all new UI passes axe-core
+
+### Story 7.4: Use Pre-Fight Elo as an ML Feature (optional)
+
+As a **data/ML engineer**,
+I want **pre-fight Elo and Elo difference available as model features**,
+So that **I can test whether they improve prediction quality** (supports FR22).
+
+**Acceptance Criteria:**
+
+**Given** `fighter_rating_history` exists (Story 7.1)
+**When** the training dataset is built
+**Then** point-in-time `rating_before` values are added to `FEATURE_SCHEMA` with no leakage (never a rating that includes the fight being predicted)
+**And** the model is retrained and the existing launch gate (at least 5pp over the naive baseline) and calibration are re-run and reported
+**And** the feature ships only if the gate passes and calibration does not regress, otherwise the story closes with the evaluation documented and no model change
 
 ## Growth Epic Story Sketches (not yet ready for development)
 

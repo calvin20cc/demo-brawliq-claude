@@ -29,6 +29,7 @@ vi.mock("next/navigation", () => ({
 
 import { FighterPageTemplate, FighterPageTemplateSkeleton } from "./FighterPageTemplate";
 import type { FighterPageData } from "@/app/lib/db/queries/fighters";
+import type { FighterRatingSummary } from "@/app/lib/db/queries/rankings";
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -97,11 +98,25 @@ const CAREER_STATS = {
   knockdowns: 3,
 };
 
+const RATED_SUMMARY: FighterRatingSummary = {
+  rating: 1620.4,
+  ratedFights: 12,
+  weightClass: "Featherweight",
+  overallRank: 3,
+  weightClassRank: 1,
+  history: [
+    { ratedAt: new Date("2025-01-01"), rating: 1500 },
+    { ratedAt: new Date("2025-06-01"), rating: 1560 },
+    { ratedAt: new Date("2025-11-01"), rating: 1620.4 },
+  ],
+};
+
 const MOCK_DATA: FighterPageData = {
   fighter: FIGHTER,
   record: { wins: 16, losses: 0, draws: 0 },
   careerStats: CAREER_STATS,
   recentFights: [{ fight: FIGHT, opponent: OPPONENT, rounds: [ROUND] }],
+  rating: RATED_SUMMARY,
 };
 
 // The slot is an async server component that reads cookies/DB; render a stub that exposes its props.
@@ -195,6 +210,52 @@ describe("FighterPageTemplate", () => {
 
   it("has no axe accessibility violations", async () => {
     const { container } = render(<FighterPageTemplate data={MOCK_DATA} league="ufc" />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe("FighterPageTemplate rating section", () => {
+  it("renders rating, overall rank, weight-class rank, and a sparkline when rated", () => {
+    render(<FighterPageTemplate data={MOCK_DATA} league="ufc" />);
+    const section = screen.getByRole("region", { name: /pound-for-pound rating/i });
+    expect(within(section).getByText("1620")).toBeInTheDocument();
+    expect(within(section).getByText("#3")).toBeInTheDocument();
+    expect(within(section).getByText("#1")).toBeInTheDocument();
+    expect(within(section).getByRole("img")).toBeInTheDocument();
+  });
+
+  it("shows 'Not currently ranked' when rated but ineligible for a rank", () => {
+    const notRanked: FighterPageData = {
+      ...MOCK_DATA,
+      rating: { ...RATED_SUMMARY, overallRank: null, weightClassRank: null },
+    };
+    render(<FighterPageTemplate data={notRanked} league="ufc" />);
+    const section = screen.getByRole("region", { name: /pound-for-pound rating/i });
+    expect(within(section).getByText("1620")).toBeInTheDocument();
+    expect(within(section).getAllByText(/not currently ranked/i)).toHaveLength(2);
+  });
+
+  it("shows 'Unrated' and omits rating/rank/sparkline when below the rated-fights threshold", () => {
+    const unrated: FighterPageData = { ...MOCK_DATA, rating: null };
+    render(<FighterPageTemplate data={unrated} league="ufc" />);
+    const section = screen.getByRole("region", { name: /pound-for-pound rating/i });
+    expect(within(section).getByText(/unrated/i)).toBeInTheDocument();
+    expect(within(section).queryByText("1620")).not.toBeInTheDocument();
+    expect(within(section).queryByRole("img", { name: /rating history/i })).not.toBeInTheDocument();
+  });
+
+  it("has no axe accessibility violations in the 'not currently ranked' state", async () => {
+    const notRanked: FighterPageData = {
+      ...MOCK_DATA,
+      rating: { ...RATED_SUMMARY, overallRank: null, weightClassRank: null },
+    };
+    const { container } = render(<FighterPageTemplate data={notRanked} league="ufc" />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("has no axe accessibility violations in the 'Unrated' state", async () => {
+    const unrated: FighterPageData = { ...MOCK_DATA, rating: null };
+    const { container } = render(<FighterPageTemplate data={unrated} league="ufc" />);
     expect(await axe(container)).toHaveNoViolations();
   });
 });

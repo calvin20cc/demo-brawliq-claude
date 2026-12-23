@@ -20,6 +20,7 @@ function makeSelectChain(data: unknown[]) {
     from: vi.fn(() => chain),
     where: vi.fn(() => chain),
     limit: vi.fn(() => chain),
+    orderBy: vi.fn(() => chain),
     then: (res: Parameters<typeof p.then>[0], rej: Parameters<typeof p.then>[1]) =>
       p.then(res, rej),
     catch: p.catch.bind(p),
@@ -37,7 +38,14 @@ vi.mock("@/app/lib/db/client", () => ({
   },
 }));
 
-import { getRankingsPage, getSitemapLeagues, MIN_RATED_FIGHTS, PAGE_SIZE } from "./rankings";
+import {
+  getFighterRatingSummary,
+  getPreFightRatings,
+  getRankingsPage,
+  getSitemapLeagues,
+  MIN_RATED_FIGHTS,
+  PAGE_SIZE,
+} from "./rankings";
 
 /** Flattens a drizzle `sql` tag's queryChunks (nested `sql` fragments included) into raw text. */
 function sqlText(queryChunks: unknown[]): string {
@@ -301,5 +309,133 @@ describe("getSitemapLeagues", () => {
     m.selectQueue.push([]);
     const result = await getSitemapLeagues();
     expect(result).toEqual([]);
+  });
+});
+
+describe("getFighterRatingSummary", () => {
+  function makeSummaryRow(over: Record<string, unknown> = {}) {
+    return {
+      rating: 1620,
+      rated_fights: 5,
+      weight_class: "Lightweight",
+      eligible: true,
+      overall_ahead: 4,
+      weight_class_ahead: 1,
+      ...over,
+    };
+  }
+
+  it("returns null (Unrated) when there is no fighter_ratings row at all", async () => {
+    m.executeQueue.push([]);
+    const result = await getFighterRatingSummary("league-1", "fighter-1");
+    expect(result).toBeNull();
+  });
+
+  it("returns null (Unrated) when ratedFights is below MIN_RATED_FIGHTS", async () => {
+    m.executeQueue.push([makeSummaryRow({ rated_fights: MIN_RATED_FIGHTS - 1 })]);
+    const result = await getFighterRatingSummary("league-1", "fighter-1");
+    expect(result).toBeNull();
+  });
+
+  it("returns a real overall and weight-class rank when eligible", async () => {
+    m.executeQueue.push([makeSummaryRow({ overall_ahead: 9, weight_class_ahead: 2 })]);
+    m.selectQueue.push([]);
+    const result = await getFighterRatingSummary("league-1", "fighter-1");
+    expect(result!.overallRank).toBe(10);
+    expect(result!.weightClassRank).toBe(3);
+  });
+
+  it("returns null ranks (not currently ranked) when the fighter fails the eligibility gate", async () => {
+    m.executeQueue.push([makeSummaryRow({ eligible: false, overall_ahead: 9 })]);
+    m.selectQueue.push([]);
+    const result = await getFighterRatingSummary("league-1", "fighter-1");
+    expect(result!.overallRank).toBeNull();
+    expect(result!.weightClassRank).toBeNull();
+  });
+
+  it("converts string numeric fields from the driver to numbers", async () => {
+    m.executeQueue.push([
+      makeSummaryRow({ rating: "1620.5", overall_ahead: "4", weight_class_ahead: "1" }),
+    ]);
+    m.selectQueue.push([]);
+    const result = await getFighterRatingSummary("league-1", "fighter-1");
+    expect(result!.rating).toBe(1620.5);
+    expect(result!.overallRank).toBe(5);
+    expect(result!.weightClassRank).toBe(2);
+  });
+
+  it("includes the fighter's chronological rating history", async () => {
+    m.executeQueue.push([makeSummaryRow()]);
+    const history = [
+      { ratedAt: new Date("2025-01-01"), rating: 1550 },
+      { ratedAt: new Date("2025-06-01"), rating: 1620 },
+    ];
+    m.selectQueue.push(history);
+    const result = await getFighterRatingSummary("league-1", "fighter-1");
+    expect(result!.history).toEqual(history);
+  });
+
+  it("includes MIN_RATED_FIGHTS and ACTIVITY_WINDOW_DAYS as real query parameters", async () => {
+    m.executeQueue.push([]);
+    await getFighterRatingSummary("league-1", "fighter-1");
+    const queryChunks = (m.execute.mock.calls[0]![0] as { queryChunks: unknown[] }).queryChunks;
+    const chunks = flattenChunks(queryChunks);
+    expect(chunks).toContain(MIN_RATED_FIGHTS);
+  });
+
+  it("is not itself cached — callers own the cache boundary", async () => {
+    const cache = await import("next/cache");
+    vi.mocked(cache.cacheTag).mockClear();
+    vi.mocked(cache.cacheLife).mockClear();
+    m.executeQueue.push([]);
+    await getFighterRatingSummary("league-1", "fighter-1");
+    expect(cache.cacheTag).not.toHaveBeenCalled();
+    expect(cache.cacheLife).not.toHaveBeenCalled();
+  });
+});
+
+describe("getPreFightRatings", () => {
+  it("uses rating_before from the fight-specific history row when one exists", async () => {
+    m.selectQueue.push([{ fighterId: "fighter-a", ratingBefore: 1580 }]);
+    m.selectQueue.push([
+      { fighterId: "fighter-a", rating: 1620, ratedFights: 10 },
+      { fighterId: "fighter-b", rating: 1500, ratedFights: 10 },
+    ]);
+    const result = await getPreFightRatings("fight-1", "fighter-a", "fighter-b");
+    expect(result.fighterA).toBe(1580);
+  });
+
+  it("falls back to the current rating when no fight-specific history row exists (scheduled/void)", async () => {
+    m.selectQueue.push([]); // no history row for this fight
+    m.selectQueue.push([{ fighterId: "fighter-a", rating: 1620, ratedFights: 10 }]);
+    const result = await getPreFightRatings("fight-1", "fighter-a", "fighter-b");
+    expect(result.fighterA).toBe(1620);
+  });
+
+  it("returns null (Unrated) for a fighter below MIN_RATED_FIGHTS, even with a history row", async () => {
+    m.selectQueue.push([{ fighterId: "fighter-a", ratingBefore: 1500 }]);
+    m.selectQueue.push([
+      { fighterId: "fighter-a", rating: 1500, ratedFights: MIN_RATED_FIGHTS - 1 },
+    ]);
+    const result = await getPreFightRatings("fight-1", "fighter-a", "fighter-b");
+    expect(result.fighterA).toBeNull();
+  });
+
+  it("returns null (Unrated) for a fighter with no fighter_ratings row at all", async () => {
+    m.selectQueue.push([]);
+    m.selectQueue.push([]);
+    const result = await getPreFightRatings("fight-1", "fighter-a", "fighter-b");
+    expect(result).toEqual({ fighterA: null, fighterB: null });
+  });
+
+  it("resolves both fighters independently", async () => {
+    m.selectQueue.push([{ fighterId: "fighter-a", ratingBefore: 1580 }]); // only A was rated for this fight
+    m.selectQueue.push([
+      { fighterId: "fighter-a", rating: 1650, ratedFights: 10 },
+      { fighterId: "fighter-b", rating: 1510, ratedFights: 8 },
+    ]);
+    const result = await getPreFightRatings("fight-1", "fighter-a", "fighter-b");
+    expect(result.fighterA).toBe(1580); // history row wins over current rating
+    expect(result.fighterB).toBe(1510); // falls back to current rating
   });
 });

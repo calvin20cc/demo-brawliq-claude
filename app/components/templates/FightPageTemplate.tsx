@@ -221,6 +221,17 @@ export function FightPageTemplate({ data, className }: FightPageTemplateProps) {
               favored: favoredSide(fighterA.record.wins, fighterB.record.wins),
             },
             {
+              label: "Pre-fight Rating",
+              left:
+                fighterA.preFightRating === null ? "Unrated" : Math.round(fighterA.preFightRating),
+              right:
+                fighterB.preFightRating === null ? "Unrated" : Math.round(fighterB.preFightRating),
+              favored:
+                fighterA.preFightRating !== null && fighterB.preFightRating !== null
+                  ? favoredSide(fighterA.preFightRating, fighterB.preFightRating)
+                  : "none",
+            },
+            {
               label: "Sig. Strikes/Fight",
               left: perFightStr(sigA),
               right: perFightStr(sigB),
@@ -278,7 +289,7 @@ export function FightPageTemplateSkeleton() {
       {/* Stats skeleton */}
       <section className="flex flex-col gap-3">
         <span className="bg-surface-2 h-6 w-44 animate-pulse rounded" />
-        <StatGridSkeleton rows={5} />
+        <StatGridSkeleton rows={6} />
       </section>
     </article>
   );

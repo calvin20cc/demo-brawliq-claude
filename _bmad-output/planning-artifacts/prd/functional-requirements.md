@@ -50,6 +50,11 @@
 - **FR34** [Growth]: A fan can subscribe to a premium tier.
 - **FR35** [Growth]: A premium user has access to gated data and advanced analytics not available on the free tier.
 
+### Rankings & Ratings
+
+- **FR43** [Growth]: A fan can view an Elo-based fighter ranking for a league, filterable by weight class, computed from completed fight results.
+- **FR44** [Growth]: A fan can see a fighter's current Elo rating, rank, and rating history on their profile, and each fighter's pre-fight rating on a fight page. Ratings are presented as rankings only — never as odds or betting lines (FR27).
+
 ### Sharing & Public Views
 
 - **FR36** [MVP]: A fan can share a fighter comparison via a public URL viewable without an account.

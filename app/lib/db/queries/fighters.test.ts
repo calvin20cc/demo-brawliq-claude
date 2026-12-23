@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // ── Mocks (hoisted so factories can reference them) ───────────────────────────
 
 // Queue of responses consumed in order by db.select() calls.
-const { mockSelectQueue } = vi.hoisted(() => ({
+const { mockSelectQueue, mockExecuteQueue } = vi.hoisted(() => ({
   mockSelectQueue: [] as unknown[][],
+  mockExecuteQueue: [] as unknown[][],
 }));
 
 vi.mock("server-only", () => ({}));
@@ -36,6 +37,7 @@ vi.mock("@/app/lib/db/client", () => ({
       };
       return chain;
     }),
+    execute: vi.fn(() => Promise.resolve(mockExecuteQueue.shift() ?? [])),
   },
 }));
 
@@ -147,6 +149,7 @@ function setupHappyPath() {
 describe("getFighterPageData", () => {
   beforeEach(() => {
     mockSelectQueue.length = 0;
+    mockExecuteQueue.length = 0;
     vi.clearAllMocks();
   });
 
@@ -237,11 +240,42 @@ describe("getFighterPageData", () => {
     expect(result!.recentFights).toHaveLength(0);
   });
 
-  it("calls cacheTag with 'fighters' and the fighter slug tag", async () => {
+  it("calls cacheTag with 'fighters', 'ratings', and the fighter slug tag", async () => {
     setupHappyPath();
     const { cacheTag } = await import("next/cache");
     await getFighterPageData("ufc", "ilia-topuria");
-    expect(cacheTag).toHaveBeenCalledWith("fighters", "fighter:ilia-topuria");
+    expect(cacheTag).toHaveBeenCalledWith("fighters", "ratings", "fighter:ilia-topuria");
+  });
+
+  it("returns rating: null (Unrated) when there is no fighter_ratings row", async () => {
+    setupHappyPath();
+    mockExecuteQueue.push([]); // getFighterRatingSummary's CTE query → no row
+    const result = await getFighterPageData("ufc", "ilia-topuria");
+    expect(result!.rating).toBeNull();
+  });
+
+  it("returns a real rating summary when the fighter is rated", async () => {
+    setupHappyPath();
+    mockExecuteQueue.push([
+      {
+        rating: 1620,
+        rated_fights: 5,
+        weight_class: "Featherweight",
+        eligible: true,
+        overall_ahead: 2,
+        weight_class_ahead: 0,
+      },
+    ]);
+    mockSelectQueue.push([{ ratedAt: new Date("2025-01-01"), rating: 1620 }]); // history
+    const result = await getFighterPageData("ufc", "ilia-topuria");
+    expect(result!.rating).toEqual({
+      rating: 1620,
+      ratedFights: 5,
+      weightClass: "Featherweight",
+      overallRank: 3,
+      weightClassRank: 1,
+      history: [{ ratedAt: new Date("2025-01-01"), rating: 1620 }],
+    });
   });
 
   it("calls cacheLife with 'days'", async () => {
@@ -255,6 +289,7 @@ describe("getFighterPageData", () => {
 describe("getSitemapFighters", () => {
   beforeEach(() => {
     mockSelectQueue.length = 0;
+    mockExecuteQueue.length = 0;
     vi.clearAllMocks();
   });
 

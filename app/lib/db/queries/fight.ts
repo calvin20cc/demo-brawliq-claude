@@ -17,6 +17,7 @@ import {
   rounds,
 } from "@/app/lib/db/schema";
 import type { Event, Fight, Fighter, League } from "@/app/lib/db/types";
+import { getPreFightRatings } from "@/app/lib/db/queries/rankings";
 
 // ── Exported types ────────────────────────────────────────────────────────────
 
@@ -39,6 +40,8 @@ export interface FightPageFighter {
   fighter: Fighter;
   record: FighterRecord;
   careerStats: CareerStats;
+  /** Rating immediately before this fight; null = "Unrated" (Story 7.3). */
+  preFightRating: number | null;
 }
 
 export interface PredictionData {
@@ -164,7 +167,9 @@ export async function getFightPageData(
   matchupSlug: string
 ): Promise<FightPageData | null> {
   "use cache";
-  cacheTag("events", "predictions", `fight:${eventSlug}:${matchupSlug}`);
+  // "ratings" added for Story 7.3 — the pre-fight rating shown here must be purged by a
+  // ratings recompute too, same as the fighter page.
+  cacheTag("events", "predictions", "ratings", `fight:${eventSlug}:${matchupSlug}`);
   cacheLife("days");
 
   // 0. Parse matchupSlug → fighterASlug + fighterBSlug
@@ -330,6 +335,9 @@ export async function getFightPageData(
       .limit(1);
   }
 
+  // 10. Pre-fight ratings for both fighters (Story 7.3 AC2).
+  const preFightRatings = await getPreFightRatings(fightRow.id, fighterARow.id, fighterBRow.id);
+
   return {
     fight: fightRow,
     event: eventRow,
@@ -338,11 +346,13 @@ export async function getFightPageData(
       fighter: fighterARow,
       record: computeRecord(fighterARow.id),
       careerStats: statsMap.get(fighterARow.id) ?? zeroStats,
+      preFightRating: preFightRatings.fighterA,
     },
     fighterB: {
       fighter: fighterBRow,
       record: computeRecord(fighterBRow.id),
       careerStats: statsMap.get(fighterBRow.id) ?? zeroStats,
+      preFightRating: preFightRatings.fighterB,
     },
     prediction: predictionRow
       ? {

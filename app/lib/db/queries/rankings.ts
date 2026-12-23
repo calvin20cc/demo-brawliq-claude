@@ -1,10 +1,10 @@
 import "server-only";
 
 import { cacheLife, cacheTag } from "next/cache";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 
 import { db } from "@/app/lib/db/client";
-import { fights, leagues } from "@/app/lib/db/schema";
+import { fighterRatingHistory, fighterRatings, fights, leagues } from "@/app/lib/db/schema";
 
 // ── Constants (Story 7.2, Open Question 1) ───────────────────────────────────
 
@@ -238,4 +238,178 @@ export async function getRankingsPage(
     nextCursor,
     weightClasses: weightClassRows.map((r) => r.weight_class),
   };
+}
+
+// ── Fighter rating summary (Story 7.3) ───────────────────────────────────────
+
+export interface RatingHistoryPoint {
+  ratedAt: Date | null;
+  rating: number;
+}
+
+export interface FighterRatingSummary {
+  rating: number;
+  ratedFights: number;
+  /** Weight class of this fighter's most recent *rated* fight. */
+  weightClass: string | null;
+  /** 1-based position among eligible fighters league-wide; null = not currently ranked
+   *  (meets MIN_RATED_FIGHTS but fails the activity-window/isActive gate, same as getRankingsPage). */
+  overallRank: number | null;
+  /** 1-based position among eligible fighters in the same weight class; same null meaning. */
+  weightClassRank: number | null;
+  /** Chronological rating-after-each-fight trajectory, oldest first. */
+  history: RatingHistoryPoint[];
+}
+
+interface RatingSummaryRow {
+  rating: string | number;
+  rated_fights: number;
+  weight_class: string | null;
+  eligible: boolean;
+  overall_ahead: string | number;
+  weight_class_ahead: string | number;
+}
+
+// NOT cached itself (same posture as fight-enrichment.ts's loadPredictionsAndOutcomes): the
+// caller — getFighterPageData — already wraps this in its own "use cache" scope; a second,
+// independent cache entry here would just be redundant.
+//
+// Returns null = "Unrated" (Story 7.3 AC1): no fighter_ratings row at all (never had a
+// decisive-or-drawn completed fight — see elo.py), or ratedFights below MIN_RATED_FIGHTS (reused
+// from Story 7.2, not redeclared). Rank is a COUNT-based lookup (same `rating desc, fighterId
+// asc` order getRankingsPage uses), not a full list fetch — O(1) regardless of roster size.
+export async function getFighterRatingSummary(
+  leagueId: string,
+  fighterId: string
+): Promise<FighterRatingSummary | null> {
+  const rows = (await db.execute(sql`
+    with my as (
+      select
+        fr.fighter_id,
+        fr.rating,
+        fr.rated_fights,
+        f.is_active,
+        mrwc.weight_class,
+        (
+          f.is_active
+          and fr.last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
+        ) as eligible
+      from fighter_ratings fr
+      inner join fighters f on f.id = fr.fighter_id
+      left join lateral (
+        select fi.weight_class
+        from fighter_rating_history frh
+        inner join fights fi on fi.id = frh.fight_id
+        where frh.fighter_id = fr.fighter_id
+        order by frh.rated_at desc nulls last
+        limit 1
+      ) mrwc on true
+      where fr.league_id = ${leagueId} and fr.fighter_id = ${fighterId}
+    )
+    select
+      my.rating,
+      my.rated_fights,
+      my.weight_class,
+      my.eligible,
+      (
+        select count(*) from fighter_ratings fr2
+        inner join fighters f2 on f2.id = fr2.fighter_id
+        where fr2.league_id = ${leagueId}
+          and f2.is_active = true
+          and fr2.rated_fights >= ${MIN_RATED_FIGHTS}
+          and fr2.last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
+          and (fr2.rating > my.rating or (fr2.rating = my.rating and fr2.fighter_id < my.fighter_id))
+      ) as overall_ahead,
+      (
+        select count(*) from fighter_ratings fr2
+        inner join fighters f2 on f2.id = fr2.fighter_id
+        left join lateral (
+          select fi2.weight_class
+          from fighter_rating_history frh2
+          inner join fights fi2 on fi2.id = frh2.fight_id
+          where frh2.fighter_id = fr2.fighter_id
+          order by frh2.rated_at desc nulls last
+          limit 1
+        ) mrwc2 on true
+        where fr2.league_id = ${leagueId}
+          and f2.is_active = true
+          and fr2.rated_fights >= ${MIN_RATED_FIGHTS}
+          and fr2.last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
+          and mrwc2.weight_class = my.weight_class
+          and (fr2.rating > my.rating or (fr2.rating = my.rating and fr2.fighter_id < my.fighter_id))
+      ) as weight_class_ahead
+    from my
+  `)) as unknown as RatingSummaryRow[];
+
+  const [row] = rows;
+  if (!row || row.rated_fights < MIN_RATED_FIGHTS) return null;
+
+  const historyRows = await db
+    .select({ ratedAt: fighterRatingHistory.ratedAt, rating: fighterRatingHistory.ratingAfter })
+    .from(fighterRatingHistory)
+    .where(eq(fighterRatingHistory.fighterId, fighterId))
+    .orderBy(asc(fighterRatingHistory.ratedAt));
+
+  return {
+    rating: toNumber(row.rating),
+    ratedFights: row.rated_fights,
+    weightClass: row.weight_class,
+    overallRank: row.eligible ? toNumber(row.overall_ahead) + 1 : null,
+    weightClassRank: row.eligible ? toNumber(row.weight_class_ahead) + 1 : null,
+    history: historyRows,
+  };
+}
+
+// ── Pre-fight ratings (Story 7.3 AC2) ────────────────────────────────────────
+
+// NOT cached itself — same reasoning as getFighterRatingSummary; getFightPageData is the "use
+// cache" boundary.
+//
+// null = "Unrated" (same MIN_RATED_FIGHTS gate as getFighterRatingSummary — one consistent
+// meaning across the app, see the story's Dev Notes). The fight's own `status` never needs to be
+// passed in: a fight that was actually rated (completed, decisive-or-drawn) has a
+// fighter_rating_history row keyed on (fightId, fighterId) and that row's `ratingBefore` is used;
+// every other case (scheduled, cancelled, or a completed void/no-contest result elo.py never
+// rates) has no such row and falls back to the fighter's current fighter_ratings.rating — the
+// best available estimate when there is no fight-specific snapshot.
+export async function getPreFightRatings(
+  fightId: string,
+  fighterAId: string,
+  fighterBId: string
+): Promise<{ fighterA: number | null; fighterB: number | null }> {
+  const fighterIds = [fighterAId, fighterBId];
+
+  const [historyRows, currentRows] = await Promise.all([
+    db
+      .select({
+        fighterId: fighterRatingHistory.fighterId,
+        ratingBefore: fighterRatingHistory.ratingBefore,
+      })
+      .from(fighterRatingHistory)
+      .where(
+        and(
+          eq(fighterRatingHistory.fightId, fightId),
+          inArray(fighterRatingHistory.fighterId, fighterIds)
+        )
+      ),
+    db
+      .select({
+        fighterId: fighterRatings.fighterId,
+        rating: fighterRatings.rating,
+        ratedFights: fighterRatings.ratedFights,
+      })
+      .from(fighterRatings)
+      .where(inArray(fighterRatings.fighterId, fighterIds)),
+  ]);
+
+  const historyByFighter = new Map(historyRows.map((r) => [r.fighterId, r.ratingBefore]));
+  const currentByFighter = new Map(currentRows.map((r) => [r.fighterId, r]));
+
+  function resolve(fighterId: string): number | null {
+    const current = currentByFighter.get(fighterId);
+    if (!current || current.ratedFights < MIN_RATED_FIGHTS) return null;
+    return historyByFighter.get(fighterId) ?? current.rating;
+  }
+
+  return { fighterA: resolve(fighterAId), fighterB: resolve(fighterBId) };
 }

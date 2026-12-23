@@ -6,6 +6,7 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/app/lib/db/client";
 import { events, fighters, fights, leagues, rounds } from "@/app/lib/db/schema";
 import type { Fighter, Fight, Round } from "@/app/lib/db/types";
+import { getFighterRatingSummary, type FighterRatingSummary } from "@/app/lib/db/queries/rankings";
 
 // ── Exported types ────────────────────────────────────────────────────────────
 
@@ -35,6 +36,8 @@ export interface FighterPageData {
   record: { wins: number; losses: number; draws: number };
   careerStats: CareerStats;
   recentFights: RecentFight[];
+  /** null = "Unrated" (Story 7.3) — fewer than MIN_RATED_FIGHTS rated fights. */
+  rating: FighterRatingSummary | null;
 }
 
 // ── Sitemap query ─────────────────────────────────────────────────────────────
@@ -65,10 +68,11 @@ export async function getFighterPageData(
   slug: string
 ): Promise<FighterPageData | null> {
   "use cache";
-  // Two tags: coarse "fighters" (invalidated by every ingest run via Story 1.9
-  // revalidateTag("fighters","max")) and fine `fighter:<slug>` (reserved for
-  // targeted admin purge in Story 6.3).
-  cacheTag("fighters", `fighter:${slug}`);
+  // Three tags: coarse "fighters" (invalidated by every ingest run via Story 1.9
+  // revalidateTag("fighters","max")), fine `fighter:<slug>` (reserved for
+  // targeted admin purge in Story 6.3), and "ratings" (Story 7.3 — a ratings
+  // recompute must now purge this page too, since it shows current rating/rank).
+  cacheTag("fighters", "ratings", `fighter:${slug}`);
   cacheLife("days");
 
   // 1. Lookup league by slug
@@ -164,10 +168,14 @@ export async function getFighterPageData(
     )
   ).filter((rf): rf is RecentFight => rf !== null);
 
+  // 7. Current rating/rank summary (Story 7.3) — null means "Unrated".
+  const rating = await getFighterRatingSummary(leagueRow.id, fid);
+
   return {
     fighter: fighterRow,
     record: { wins, losses, draws },
     careerStats,
     recentFights,
+    rating,
   };
 }

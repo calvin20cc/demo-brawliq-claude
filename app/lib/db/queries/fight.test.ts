@@ -239,6 +239,51 @@ describe("getFightPageData", () => {
     expect(result!.calibration).toBeNull();
   });
 
+  it("uses rating_before from fight-specific history for both fighters when it exists", async () => {
+    mockSelectQueue.push(
+      [LEAGUE],
+      [EVENT],
+      [FIGHTER_A, FIGHTER_B],
+      [FIGHT],
+      [STATS_A, STATS_B],
+      COMPLETED_FIGHTS,
+      [], // predictionRow
+      [], // outcome (FIGHT.status is "completed")
+      [
+        { fighterId: "fa", ratingBefore: 1580 },
+        { fighterId: "fb", ratingBefore: 1495 },
+      ], // getPreFightRatings: historyRows
+      [
+        { fighterId: "fa", rating: 1650, ratedFights: 10 },
+        { fighterId: "fb", rating: 1510, ratedFights: 10 },
+      ] // getPreFightRatings: currentRows
+    );
+
+    const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+
+    expect(result!.fighterA.preFightRating).toBe(1580);
+    expect(result!.fighterB.preFightRating).toBe(1495);
+  });
+
+  it("falls back to the current rating when no fight-specific history row exists", async () => {
+    mockSelectQueue.push(
+      [LEAGUE],
+      [EVENT],
+      [FIGHTER_A, FIGHTER_B],
+      [SCHEDULED_FIGHT],
+      [STATS_A, STATS_B],
+      [],
+      [], // predictionRow
+      [], // getPreFightRatings: historyRows — no row for this fight (scheduled)
+      [{ fighterId: "fa", rating: 1650, ratedFights: 10 }] // getPreFightRatings: currentRows
+    );
+
+    const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
+
+    expect(result!.fighterA.preFightRating).toBe(1650);
+    expect(result!.fighterB.preFightRating).toBeNull();
+  });
+
   it("falls back to zeroStats when fighter has no rounds rows", async () => {
     mockSelectQueue.push([LEAGUE], [EVENT], [FIGHTER_A, FIGHTER_B], [FIGHT], [], COMPLETED_FIGHTS);
 
@@ -310,9 +355,12 @@ describe("getFightPageData", () => {
   });
 
   it("skips the outcome query entirely for a non-completed fight", async () => {
-    // Sentinel: would be wrongly consumed by an outcome query if the
-    // status === "completed" gate broke and it fired anyway.
-    const SENTINEL = [{ sentinel: true }];
+    // Sentinel: if the status === "completed" gate broke and an outcome query fired anyway, it
+    // would wrongly consume this (it's the next item in the queue after predictionRow) and —
+    // since it's truthy — `result.outcome` would become a non-null, garbage-shaped object
+    // instead of staying null. getPreFightRatings' own 2 queries always run regardless of
+    // status, so they are the real next consumers once the (correctly skipped) outcome step is
+    // out of the way.
     mockSelectQueue.push(
       [LEAGUE],
       [EVENT],
@@ -321,13 +369,13 @@ describe("getFightPageData", () => {
       [STATS_A, STATS_B],
       [], // COMPLETED_FIGHTS
       [], // predictionRow query (step 7 always runs) — empty, no prediction
-      SENTINEL
+      [{ sentinel: true }], // would be consumed here if the outcome gate broke
+      [] // getPreFightRatings: currentRows
     );
 
     const result = await getFightPageData("ufc", "ufc-300", "alex-pereira-vs-jiri-prochazka");
 
     expect(result!.outcome).toBeNull();
-    expect(mockSelectQueue).toEqual([SENTINEL]);
   });
 
   it("returns prediction null and calibration null when no prediction row exists", async () => {
@@ -485,7 +533,7 @@ describe("getFightPageData", () => {
     expect(result!.prediction).toBeNull();
   });
 
-  it("calls cacheTag with events and fight fine tag", async () => {
+  it("calls cacheTag with events, predictions, ratings, and fight fine tag", async () => {
     mockSelectQueue.push(
       [LEAGUE],
       [EVENT],
@@ -500,6 +548,7 @@ describe("getFightPageData", () => {
     expect(cacheTag).toHaveBeenCalledWith(
       "events",
       "predictions",
+      "ratings",
       "fight:ufc-300:alex-pereira-vs-jiri-prochazka"
     );
   });
