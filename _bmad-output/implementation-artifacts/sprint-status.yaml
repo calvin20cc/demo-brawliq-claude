@@ -35,6 +35,8 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-06-03
+# last_updated: 2026-12-23  # story 7-5 drafted (— → backlog); epic-7 reopened (done → in-progress)
+# 2026-12-23: story 7-5 drafted (— → backlog); Ranking Methodology — Weight-Class Segmentation & Recency. Filed after a live-data walkthrough found two orderings that read as wrong: Brendan Allen ranked above his division's actual champion, and Charles Oliveira still ranked highly despite a recent loss to Diego Lopes (confirmed present and correct in his displayed record — not a data-completeness gap). Root-caused, not a bug: 7.1's elo.py computes one Elo rating per fighter per league with no weight-class concept at all (the rankings page's weight-class filter only filters the display by "most recent rated fight's division," never computes a division-specific number), and standard Elo (K=32, 1.2x finish multiplier, no recency decay/inactivity penalty) only moves a rating ~24-38 points on a single upset loss — a small fraction of a rating built over a long career. Both are documented, deliberate properties of 7.1's "no tuning/backtesting harness" scope, not implementation bugs. Two independent candidate directions sketched, neither implemented: (1) per-weight-class ratings — needs a schema key change (fighter_ratings/fighter_rating_history keyed by weight_class too) and a decision on how a division move handles the old rating (fresh start vs. carry-over vs. damped fraction); (2) recency weighting/inactivity decay — smaller blast radius (stays inside elo.py, same table shape) but needs a concrete decay formula and a backtest against known layoff cases before shipping. A "pin the champion regardless of rating" UI idea was also raised and explicitly scoped OUT — the schema has no champion/title-holder concept anywhere (verified: no such column on fighters, no titles table), so that would need a new ingest data source, a different problem wearing the same complaint. 4 Open Questions for Calvin before dev-story, the first being which direction(s) to pursue at all (or neither — document the limitation instead).
 # 2026-09-30: story 4-11 code review → done (0 decision-needed, 3 patches applied, 3 deferred, 12 dismissed)
 # 2026-09-30: story 4-11 code review (review → done); 3-layer review. 12 dismissed, mostly refuted against established codebase precedent (fight page's generateMetadata shape, sitemap's unnormalized weight-class query, every other skeleton's arbitrary row count, Story 4.9's revalidation-tag mechanism). 3 patches applied: generateMetadata() now checks for an invalid league (previously built full indexable metadata regardless, then 404'd on render); removed a dead always-true ternary in the template (query's own accumulation logic guarantees graded >= 1 for any bucket present); added a note + test for the previously-unhandled "graded prediction with no recorded weight class" state. 3 deferred (decorative arrow in link accessible name — matches a pre-existing "View fight →" issue in the same file, fix both together later; no visible freshness indicator despite cacheLife("days") — 4.10 precedent exists for this; no error.tsx for the route — systemic gap, no route in this codebase has one). 691/691 tests pass (690 + 1 new); lint/typecheck/format clean.
 # last_updated: 2026-12-23  # story 6-6 implemented (ready-for-dev → review)
@@ -243,11 +245,12 @@ development_status:
   epic-6-retrospective: optional
 
   # Epic 7: Fighter Elo Ratings & Rankings (Growth, pulled forward)
-  epic-7: done
+  epic-7: in-progress
   7-1-elo-rating-engine-and-ratings-tables: done
   7-2-rankings-page-at-league-rankings: done
   7-3-show-elo-on-fighter-and-fight-pages: done
   7-4-use-pre-fight-elo-as-an-ml-feature: done
+  7-5-ranking-methodology-weight-class-and-recency: backlog
   epic-7-retrospective: optional
 
   # ============================================================
