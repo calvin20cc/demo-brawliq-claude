@@ -134,8 +134,8 @@ def build_parser() -> argparse.ArgumentParser:
 # ── Data loading ──────────────────────────────────────────────────────────────
 
 
-def _load_all_data() -> tuple[list[Row], list[Row], list[Row]]:
-    """Bulk-load fights, rounds, and fighters from Supabase with full pagination."""
+def _load_all_data() -> tuple[list[Row], list[Row], list[Row], list[Row]]:
+    """Bulk-load fights, rounds, fighters, and rating history, paginated."""
     db = get_db()
     fights = _paginate(
         lambda: db.table("fights")
@@ -153,7 +153,24 @@ def _load_all_data() -> tuple[list[Row], list[Row], list[Row]]:
         )
     )
     fighters = _paginate(lambda: db.table("fighters").select("id, stance"))
-    return fights, rounds, fighters
+    # Story 7.4: point-in-time Elo rating entering each rated fight (Story 7.1). Unique
+    # on (fight_id, fighter_id) — no data_source filter needed, see Dev Notes.
+    rating_history = _paginate(
+        lambda: db.table("fighter_rating_history").select(
+            "fight_id, fighter_id, rating_before"
+        )
+    )
+    return fights, rounds, fighters, rating_history
+
+
+def _elo_rating_before_lookup(
+    rating_history: list[Row],
+) -> dict[tuple[str, str], float]:
+    """Return {(fight_id, fighter_id): rating_before} from rating_history rows."""
+    return {
+        (str(row["fight_id"]), str(row["fighter_id"])): float(row["rating_before"])
+        for row in rating_history
+    }
 
 
 # ── History assembly ──────────────────────────────────────────────────────────
@@ -254,6 +271,7 @@ def _assemble_histories(
 def _compute_row(
     fight: Row,
     histories: dict[str, FighterHistory],
+    elo_rating_before: dict[tuple[str, str], float],
 ) -> Row | None:
     """Return one dataset row for a completed fight, or None if skipped."""
     fa_id = str(fight["fighter_a_id"])
@@ -285,7 +303,12 @@ def _compute_row(
         return None
 
     try:
-        feats_a = build_features(fa_id, event_date, history=hist_a)
+        feats_a = build_features(
+            fa_id,
+            event_date,
+            history=hist_a,
+            elo_rating_before=elo_rating_before.get((fight_id, fa_id)),
+        )
     except InsufficientHistoryError as exc:
         log.warning(
             "insufficient_history", fighter=fa_id, fight_id=fight_id, reason=str(exc)
@@ -293,7 +316,12 @@ def _compute_row(
         return None
 
     try:
-        feats_b = build_features(fb_id, event_date, history=hist_b)
+        feats_b = build_features(
+            fb_id,
+            event_date,
+            history=hist_b,
+            elo_rating_before=elo_rating_before.get((fight_id, fb_id)),
+        )
     except InsufficientHistoryError as exc:
         log.warning(
             "insufficient_history", fighter=fb_id, fight_id=fight_id, reason=str(exc)
@@ -354,7 +382,7 @@ def main(argv: list[str] | None = None) -> int:
             end=end_date.isoformat(),
         )
 
-        fights, rounds, fighters = _load_all_data()
+        fights, rounds, fighters, rating_history = _load_all_data()
         queries_used = [
             "SELECT id,fighter_a_id,fighter_b_id,winner_id,weight_class,"
             "status,method,events!inner(event_date) FROM fights WHERE status=completed",
@@ -362,9 +390,11 @@ def main(argv: list[str] | None = None) -> int:
             "sig_strikes_attempted,takedowns_landed,takedowns_attempted,"
             "control_time_seconds FROM rounds",
             "SELECT id,stance FROM fighters",
+            "SELECT fight_id,fighter_id,rating_before FROM fighter_rating_history",
         ]
 
         histories = _assemble_histories(fights, rounds, fighters)
+        elo_rating_before = _elo_rating_before_lookup(rating_history)
 
         # Filter fights to the requested date range
         target_fights = [
@@ -378,7 +408,7 @@ def main(argv: list[str] | None = None) -> int:
 
         rows: list[Row] = []
         for fight in target_fights:
-            result = _compute_row(fight, histories)
+            result = _compute_row(fight, histories, elo_rating_before)
             if result is not None:
                 rows.append(result)
 

@@ -58,6 +58,9 @@ FEATURE_SCHEMA: list[str] = [
     "age_days",
     # Quality of opposition
     "last3_opp_win_pct",
+    # Elo rating (Story 7.4) — describes the fight being predicted, not prior fights;
+    # passed into build_features() directly rather than aggregated from FighterHistory.
+    "elo_rating_before",
 ]
 
 
@@ -212,6 +215,7 @@ def build_features(
     as_of_date: date,
     *,
     history: FighterHistory,
+    elo_rating_before: float | None = None,
 ) -> dict[str, float]:
     """Compute point-in-time features for a fighter as of ``as_of_date``.
 
@@ -223,6 +227,14 @@ def build_features(
         fighter_id: UUID string (used only for the error message).
         as_of_date: Exclusive upper bound — fights on this date are excluded.
         history: Pre-loaded data assembled by ``build_dataset.py``.
+        elo_rating_before: The fighter's Elo rating entering the fight being
+            predicted (Story 7.1's ``fighter_rating_history.rating_before`` for a
+            historical fight, or the fighter's current ``fighter_ratings.rating``
+            for an upcoming one). Unlike every other feature this describes the
+            fight being predicted, not an aggregate over ``history.fights``, so
+            the caller computes and passes it in rather than it being derived
+            here. ``None`` (no rating available yet) becomes ``NaN``, same as
+            every other missing feature.
 
     Returns:
         Ordered ``dict`` whose keys exactly match ``FEATURE_SCHEMA``.
@@ -340,4 +352,7 @@ def build_features(
         "reach_cm": math.nan,
         "age_days": math.nan,
         "last3_opp_win_pct": last3_opp_win_pct,
+        "elo_rating_before": (
+            elo_rating_before if elo_rating_before is not None else math.nan
+        ),
     }

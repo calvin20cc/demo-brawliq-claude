@@ -162,6 +162,27 @@ def _fetch_fight_row(fight_id: UUID, db: Client) -> Row:
     return data
 
 
+def _fetch_current_elo_rating(fighter_id: str, db: Client) -> float | None:
+    """Return the fighter's current Elo rating (Story 7.1's fighter_ratings.rating).
+
+    Used for inference, never a fight-specific fighter_rating_history row — a
+    scheduled fight hasn't happened yet, so no such row exists. Mirrors Story
+    7.3's getPreFightRatings fallback semantics on the TS side. None when the
+    fighter has no fighter_ratings row.
+    """
+    result = (
+        db.table("fighter_ratings")
+        .select("rating")
+        .eq("fighter_id", fighter_id)
+        .maybe_single()
+        .execute()
+    )
+    data: Row | None = cast(Row | None, result.data)  # type: ignore[union-attr]
+    if not data:
+        return None
+    return float(data["rating"])
+
+
 def _fetch_fighter_history(fighter_id: str, db: Client) -> FighterHistory:
     """Fetch all completed fights for a fighter and build a FighterHistory."""
     fighter_res = (
@@ -277,15 +298,29 @@ def _build_inference_vector(
     history_b: FighterHistory,
     as_of_date: date,
     feature_names: list[str],
+    elo_rating_a: float | None = None,
+    elo_rating_b: float | None = None,
 ) -> npt.NDArray[np.float64]:
     """Construct the feature matrix for one fight, matching training column layout.
 
     Raises InsufficientHistoryError when either fighter has <3 prior fights.
     NaN features (missing stats) are filled with 0.0 — consistent with training's
-    NaN-drop behaviour but without discarding the prediction.
+    NaN-drop behaviour but without discarding the prediction. elo_rating_a/b are
+    each fighter's *current* Elo rating (Story 7.4) — there is no fight-specific
+    rating_before yet since the fight hasn't happened.
     """
-    feats_a = build_features(history_a.fighter_id, as_of_date, history=history_a)
-    feats_b = build_features(history_b.fighter_id, as_of_date, history=history_b)
+    feats_a = build_features(
+        history_a.fighter_id,
+        as_of_date,
+        history=history_a,
+        elo_rating_before=elo_rating_a,
+    )
+    feats_b = build_features(
+        history_b.fighter_id,
+        as_of_date,
+        history=history_b,
+        elo_rating_before=elo_rating_b,
+    )
 
     row: dict[str, float] = {}
     for key in FEATURE_SCHEMA:
@@ -346,7 +381,17 @@ def predict(
     history_b = _fetch_fighter_history(fighter_b_id, db)
     _fill_opponent_prior_win_pct(history_a, history_b)
 
-    X = _build_inference_vector(history_a, history_b, event_date, feature_names)
+    elo_rating_a = _fetch_current_elo_rating(fighter_a_id, db)
+    elo_rating_b = _fetch_current_elo_rating(fighter_b_id, db)
+
+    X = _build_inference_vector(
+        history_a,
+        history_b,
+        event_date,
+        feature_names,
+        elo_rating_a=elo_rating_a,
+        elo_rating_b=elo_rating_b,
+    )
 
     y_prob_raw: npt.NDArray[np.float64] = np.asarray(
         model.predict_proba(X)[:, 1], dtype=np.float64

@@ -15,6 +15,7 @@ from ml_service.models.predictor import (
     PredictionResult,
     _build_inference_vector,
     _compute_shap_contributions,
+    _fetch_current_elo_rating,
     _fill_opponent_prior_win_pct,
     _get_base_model,
     _lookup_calibration,
@@ -99,6 +100,25 @@ def test_lookup_calibration_returns_none_when_no_rows() -> None:
         []
     )
     result = _lookup_calibration("v1", "Welterweight", "men", 0.65, mock_db)
+    assert result is None
+
+
+# ── _fetch_current_elo_rating ─────────────────────────────────────────────────
+
+
+def test_fetch_current_elo_rating_returns_value() -> None:
+    mock_db = MagicMock()
+    chain = mock_db.table.return_value.select.return_value.eq.return_value
+    chain.maybe_single.return_value.execute.return_value.data = {"rating": 1584.5}
+    result = _fetch_current_elo_rating("fighter-1", mock_db)
+    assert result == pytest.approx(1584.5)
+
+
+def test_fetch_current_elo_rating_returns_none_when_no_row() -> None:
+    mock_db = MagicMock()
+    chain = mock_db.table.return_value.select.return_value.eq.return_value
+    chain.maybe_single.return_value.execute.return_value.data = None
+    result = _fetch_current_elo_rating("fighter-1", mock_db)
     assert result is None
 
 
@@ -269,6 +289,45 @@ def test_build_inference_vector_raises_insufficient_history() -> None:
         _build_inference_vector(history_a, history_b, date(2024, 1, 1), feature_names)
 
 
+def test_build_inference_vector_uses_current_elo_ratings() -> None:
+    """Story 7.4 — elo ratings passed in populate the elo_rating_before columns."""
+    history_a = _make_history("fa")
+    history_b = _make_history("fb")
+    feature_names = [
+        "elo_rating_before",
+        "b_elo_rating_before",
+        "fighter_a_minus_fighter_b_elo_rating_before",
+    ]
+    X = _build_inference_vector(
+        history_a,
+        history_b,
+        date(2024, 1, 1),
+        feature_names,
+        elo_rating_a=1600.0,
+        elo_rating_b=1500.0,
+    )
+    assert X[0, 0] == pytest.approx(1600.0)
+    assert X[0, 1] == pytest.approx(1500.0)
+    assert X[0, 2] == pytest.approx(100.0)
+
+
+def test_build_inference_vector_missing_elo_rating_fills_zero() -> None:
+    """A fighter with no current rating gets NaN -> filled to 0.0, not dropped."""
+    history_a = _make_history("fa")
+    history_b = _make_history("fb")
+    feature_names = ["elo_rating_before", "b_elo_rating_before"]
+    X = _build_inference_vector(
+        history_a,
+        history_b,
+        date(2024, 1, 1),
+        feature_names,
+        elo_rating_a=None,
+        elo_rating_b=1500.0,
+    )
+    assert X[0, 0] == pytest.approx(0.0)
+    assert X[0, 1] == pytest.approx(1500.0)
+
+
 # ── confident flag logic ──────────────────────────────────────────────────────
 
 
@@ -308,6 +367,9 @@ def test_confident_flag_probability_band(
     with (
         patch("ml_service.models.predictor._fetch_fight_row") as mock_fight,
         patch("ml_service.models.predictor._fetch_fighter_history") as mock_hist,
+        patch(
+            "ml_service.models.predictor._fetch_current_elo_rating", return_value=None
+        ),
         patch("ml_service.models.predictor._fill_opponent_prior_win_pct"),
         patch("ml_service.models.predictor._build_inference_vector") as mock_vec,
         patch("ml_service.models.predictor._lookup_calibration", return_value=cal_prob),
@@ -349,6 +411,9 @@ def test_confident_false_when_high_variance() -> None:
     with (
         patch("ml_service.models.predictor._fetch_fight_row") as mock_fight,
         patch("ml_service.models.predictor._fetch_fighter_history"),
+        patch(
+            "ml_service.models.predictor._fetch_current_elo_rating", return_value=None
+        ),
         patch("ml_service.models.predictor._fill_opponent_prior_win_pct"),
         patch("ml_service.models.predictor._build_inference_vector") as mock_vec,
         patch("ml_service.models.predictor._lookup_calibration", return_value=0.60),
@@ -410,6 +475,9 @@ def test_predict_integration_returns_valid_result() -> None:
     with (
         patch("ml_service.models.predictor._fetch_fight_row") as mock_fight,
         patch("ml_service.models.predictor._fetch_fighter_history") as mock_hist,
+        patch(
+            "ml_service.models.predictor._fetch_current_elo_rating", return_value=None
+        ),
         patch("ml_service.models.predictor._fill_opponent_prior_win_pct"),
         patch("ml_service.models.predictor._build_inference_vector") as mock_vec,
         patch("ml_service.models.predictor._lookup_calibration", return_value=None),

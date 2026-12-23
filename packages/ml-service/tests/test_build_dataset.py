@@ -72,10 +72,19 @@ def _fighter_row(fighter_id: str, stance: str = "Orthodox") -> Row:
     return {"id": fighter_id, "stance": stance}
 
 
+def _rating_history_row(fight_id: str, fighter_id: str, rating_before: float) -> Row:
+    return {
+        "fight_id": fight_id,
+        "fighter_id": fighter_id,
+        "rating_before": rating_before,
+    }
+
+
 def _build_mock_db(
     fights: list[Row],
     rounds: list[Row],
     fighters: list[Row],
+    rating_history: list[Row] | None = None,
 ) -> MagicMock:
     """Return a MagicMock for get_db() that returns fixture data."""
     mock_db = MagicMock()
@@ -90,6 +99,9 @@ def _build_mock_db(
         elif name == "fighters":
             chain = t.select.return_value.range.return_value
             chain.execute.return_value.data = fighters
+        elif name == "fighter_rating_history":
+            chain = t.select.return_value.range.return_value
+            chain.execute.return_value.data = rating_history or []
         else:
             t.select.return_value.range.return_value.execute.return_value.data = []
         return t
@@ -216,11 +228,12 @@ class TestMain:
         fights: list[Row],
         rounds: list[Row],
         fighters: list[Row],
+        rating_history: list[Row] | None = None,
         start: str = "2022-01-01",
         end: str = "2022-12-31",
         run_id: str = "test_run",
     ) -> tuple[int, dict[str, Any]]:
-        mock_db = _build_mock_db(fights, rounds, fighters)
+        mock_db = _build_mock_db(fights, rounds, fighters, rating_history)
         with (
             patch("ml_service.training.build_dataset.get_db", return_value=mock_db),
             patch("ml_service.training.build_dataset.get_settings") as mock_cfg,
@@ -380,3 +393,49 @@ class TestMissingnessFilter:
         assert (
             len(dropped_names) > 0
         ), "Expected at least the always-NaN features to be dropped"
+
+
+class TestEloRatingFeature:
+    """Story 7.4 — elo_rating_before sourced from fighter_rating_history."""
+
+    _TARGET_FIGHT_ID = "ffff0000-0000-0000-0000-000000000099"
+
+    def test_present_and_correct_when_history_rows_exist(self, tmp_path: Path) -> None:
+        fights, rounds, fighters = _six_fight_fixture()
+        rating_history = [
+            _rating_history_row(self._TARGET_FIGHT_ID, _FA_ID, 1550.0),
+            _rating_history_row(self._TARGET_FIGHT_ID, _FB_ID, 1480.0),
+        ]
+        code, manifest = TestMain()._run(
+            tmp_path,
+            fights=fights,
+            rounds=rounds,
+            fighters=fighters,
+            rating_history=rating_history,
+            run_id="elo_present_run",
+        )
+        assert code == 0
+        assert "elo_rating_before" in manifest["feature_schema"]
+
+        import pandas as pd_mod
+
+        df = pd_mod.read_parquet(tmp_path / "elo_present_run.parquet")
+        assert df["elo_rating_before"].iloc[0] == pytest.approx(1550.0)
+        assert df["b_elo_rating_before"].iloc[0] == pytest.approx(1480.0)
+        assert df["fighter_a_minus_fighter_b_elo_rating_before"].iloc[
+            0
+        ] == pytest.approx(70.0)
+
+    def test_dropped_when_no_history_rows_exist(self, tmp_path: Path) -> None:
+        """No rating-history rows at all -> elo_rating_before is 100% missing."""
+        fights, rounds, fighters = _six_fight_fixture()
+        code, manifest = TestMain()._run(
+            tmp_path,
+            fights=fights,
+            rounds=rounds,
+            fighters=fighters,
+            run_id="elo_missing_run",
+        )
+        assert code == 0
+        dropped_names = {d["name"] for d in manifest["dropped_features"]}
+        assert any("elo_rating_before" in n for n in dropped_names)

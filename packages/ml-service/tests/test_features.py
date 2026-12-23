@@ -299,3 +299,27 @@ class TestFeatureValues:
         history = _history_with_fights(fights)
         result = build_features("fighter-1", _CUTOFF, history=history)
         assert math.isnan(result["last3_opp_win_pct"])
+
+
+class TestEloRatingBefore:
+    """Story 7.4 — elo_rating_before is passed in directly, not derived from history."""
+
+    def test_passed_through_value(self) -> None:
+        history = _history_with_fights(list(_BASE_FIGHTS))
+        result = build_features(
+            "fighter-1", _CUTOFF, history=history, elo_rating_before=1584.5
+        )
+        assert result["elo_rating_before"] == pytest.approx(1584.5)
+
+    def test_none_becomes_nan(self) -> None:
+        history = _history_with_fights(list(_BASE_FIGHTS))
+        result = build_features("fighter-1", _CUTOFF, history=history)
+        assert math.isnan(result["elo_rating_before"])
+
+    def test_zero_is_not_treated_as_missing(self) -> None:
+        """0.0 is a real (if unusual) rating value — only None means missing."""
+        history = _history_with_fights(list(_BASE_FIGHTS))
+        result = build_features(
+            "fighter-1", _CUTOFF, history=history, elo_rating_before=0.0
+        )
+        assert result["elo_rating_before"] == 0.0
