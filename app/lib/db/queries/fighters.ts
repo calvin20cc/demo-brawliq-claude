@@ -102,8 +102,10 @@ export async function getFighterPageData(
 
   const wins = completedFights.filter((f) => f.winnerId === fid).length;
   const losses = completedFights.filter((f) => f.winnerId !== null && f.winnerId !== fid).length;
+  // Draw = winnerId null AND method starts with "Decision - " (the only real shape a draw takes
+  // in this data; a plain "draw" substring match never fires — see rankings.ts's same check).
   const draws = completedFights.filter(
-    (f) => f.winnerId === null && (f.method?.toLowerCase().includes("draw") ?? false)
+    (f) => f.winnerId === null && (f.method?.startsWith("Decision - ") ?? false)
   ).length;
 
   // 4. Career stats — scope by fighter_id ONLY (never by league_id: known

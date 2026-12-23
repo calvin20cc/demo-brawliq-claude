@@ -198,12 +198,24 @@ describe("getFighterPageData", () => {
     mockSelectQueue.push(
       [LEAGUE],
       [FIGHTER],
-      [{ winnerId: null, method: "Draw" }],
+      [{ winnerId: null, method: "Decision - Majority" }],
       [STATS_ROW],
       []
     );
     const result = await getFighterPageData("ufc", "ilia-topuria");
     expect(result!.record).toEqual({ wins: 0, losses: 0, draws: 1 });
+  });
+
+  it("does not count a no-contest (winnerId null, non-decision method) as a draw", async () => {
+    mockSelectQueue.push(
+      [LEAGUE],
+      [FIGHTER],
+      [{ winnerId: null, method: "No Contest" }],
+      [STATS_ROW],
+      []
+    );
+    const result = await getFighterPageData("ufc", "ilia-topuria");
+    expect(result!.record).toEqual({ wins: 0, losses: 0, draws: 0 });
   });
 
   it("uses zero CareerStats when no rounds exist", async () => {
