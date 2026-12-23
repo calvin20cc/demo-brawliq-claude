@@ -20,3 +20,10 @@ uv run ruff check .
 uv run black --check .
 uv run mypy ml_service
 ```
+
+## Failure alerting
+
+Exceptions captured via `sentry_sdk.capture_exception` (API startup/request handling, training,
+dataset building) are sent to **Sentry**, tagged `service: ml-service`. Routing those Sentry events
+to the `#brawliq-alerts` Slack channel (and rate-limiting them) is Sentry-dashboard configuration,
+not service code — see [`docs/alerting.md`](../../docs/alerting.md) for what's actually configured.

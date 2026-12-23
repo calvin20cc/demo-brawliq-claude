@@ -104,10 +104,11 @@ secret makes the run fail fast (see `config.py`).
 
 Each run records an `ingest_runs` row (`running` → `success`/`failed`) and returns
 a non-zero exit on systemic failure, so a failed run shows red in Actions. Any
-exception is sent to **Sentry** with the run's `request_id` and `source`. Routing
-those Sentry events to the `#brawliq-alerts` Slack channel (and rate-limiting
-them) is configured in the Sentry dashboard and formalized in **Story 6.4** — it
-is not worker code.
+exception is sent to **Sentry**, tagged `service: ingest` and with the run's
+`request_id` and `source`. Routing those Sentry events to the `#brawliq-alerts`
+Slack channel (and rate-limiting them) is Sentry-dashboard configuration, not
+worker code — see [`docs/alerting.md`](../../docs/alerting.md) for what's
+actually configured.
 
 ### Latest successful run (admin dashboard, Story 6.2)
 

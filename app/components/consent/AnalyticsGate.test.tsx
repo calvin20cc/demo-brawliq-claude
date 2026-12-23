@@ -95,7 +95,12 @@ describe("AnalyticsGate — after analytics consent", () => {
     expect(await findByTestId("vercel-analytics")).toBeInTheDocument();
     expect(m.init).toHaveBeenCalledTimes(1);
     expect(m.init).toHaveBeenCalledWith(
-      expect.objectContaining({ tracesSampleRate: 0.1, environment: "local", enabled: false })
+      expect.objectContaining({
+        tracesSampleRate: 0.1,
+        environment: "local",
+        enabled: false,
+        initialScope: { tags: { service: "web" } },
+      })
     );
 
     // Re-renders and unrelated consent updates must not double-init.

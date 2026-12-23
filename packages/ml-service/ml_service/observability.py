@@ -53,6 +53,7 @@ def init_observability(settings: Settings, request_id: str | None = None) -> str
 
     if settings.sentry_dsn:
         sentry_sdk.init(dsn=settings.sentry_dsn, environment=settings.brawliq_env)
+        sentry_sdk.set_tag("service", SERVICE_NAME)
 
     return run_request_id
 

@@ -42,6 +42,8 @@ export function initSentryClient(): Promise<void> {
       enabled: environment !== "local",
       beforeSend: dropWithoutConsent,
       beforeSendTransaction: dropWithoutConsent,
+      // Story 6.4: a Slack alert routed from a shared Sentry org must say which service raised it.
+      initialScope: { tags: { service: "web" } },
     });
     active = true;
   });

@@ -82,4 +82,5 @@ a link to `/admin` anywhere in the public UI.
 - `docs/auth.md` — overall auth flow.
 - `docs/admin-ingest.md` — the `/admin/ingest` dashboard and re-run (Stories 6.2, 6.3).
 - `docs/admin-cache.md` — the `/admin/cache` purge page (Story 6.3).
+- `docs/alerting.md` — Sentry → Slack alerting configuration (Story 6.4).
 - Migration: `supabase/migrations/0014_admin_role_audit.sql` (hand-authored; do **not** run `db:generate`).
