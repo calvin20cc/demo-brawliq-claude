@@ -1,6 +1,8 @@
 import { cn } from "@/app/lib/utils/cn";
+import { deriveFavoredFighter } from "@/app/lib/utils/deriveFavoredFighter";
 
 import { FighterAvatar, FighterAvatarSkeleton } from "@/app/components/atomic/FighterAvatar";
+import { NoConfidentPick } from "@/app/components/atomic/NoConfidentPick";
 import { PredictionBar, PredictionBarSkeleton } from "@/app/components/atomic/PredictionBar";
 import { StatGrid, StatGridSkeleton } from "@/app/components/atomic/StatGrid";
 import {
@@ -35,11 +37,23 @@ export interface ComparisonViewStatRow {
   favored?: "left" | "right" | "none";
 }
 
+export interface ComparisonViewPrediction {
+  probFighterA: number;
+  confidenceLow: number;
+  confidenceHigh: number;
+  confident: boolean;
+}
+
 export interface ComparisonViewProps {
   fighterA: FighterComparisonInfo;
   fighterB: FighterComparisonInfo;
   /** Rows for the paired career-stats StatGrid. */
   comparisonRows: ComparisonViewStatRow[];
+  /** null = unavailable (service unreachable, or either fighter has <3 prior
+   *  fights) — renders the same "temporarily unavailable" state Story 4.10
+   *  uses elsewhere. This is a live call (see app/lib/ml/predictMatchup.ts),
+   *  not a cached DB read like every other prediction in this codebase. */
+  prediction?: ComparisonViewPrediction | null;
   variant: "shared-link" | "interactive";
   isLoading?: boolean;
   onFilterChange?: (stance: OpponentStance | null, roundNumber: number | null) => void;
@@ -54,6 +68,7 @@ export function ComparisonView({
   fighterA,
   fighterB,
   comparisonRows,
+  prediction,
   variant,
   isLoading,
   onFilterChange,
@@ -89,9 +104,21 @@ export function ComparisonView({
         </div>
       </section>
 
-      {/* Prediction placeholder — Epic 4 fills in real probability */}
+      {/* Prediction — live call to ml-service (app/lib/ml/predictMatchup.ts), not a
+          cached DB read like every other prediction in this codebase, since any two
+          fighters can be compared, not just ones with a real fight between them. */}
       <section aria-label="Fight prediction">
-        <PredictionBar variant="large" />
+        {prediction === null || prediction === undefined ? (
+          <NoConfidentPick message="Prediction temporarily unavailable." />
+        ) : (
+          <PredictionBar
+            variant="large"
+            {...deriveFavoredFighter(prediction.probFighterA, fighterA.name, fighterB.name)}
+            confidenceLow={prediction.confidenceLow}
+            confidenceHigh={prediction.confidenceHigh}
+            confident={prediction.confident}
+          />
+        )}
       </section>
 
       {/* Paired career-stats comparison */}

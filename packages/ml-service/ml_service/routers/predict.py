@@ -18,9 +18,12 @@ from ml_service.models import (
     InsufficientHistoryError,
     compute_bin_min,
     predict,
+    predict_matchup,
+    resolve_matchup_weight_class,
 )
 from ml_service.schemas import (
     ConfidenceBandOut,
+    MatchupPredictionResponse,
     PostPredictRequest,
     PredictionResponse,
 )
@@ -139,6 +142,69 @@ def post_prediction(
         fight_id=body.fight_id,
         prob_fighter_a=result.calibrated_probability,
         confidence_band=ConfidenceBandOut(low=band["low"], high=band["high"]),
+        confident=result.confident,
+        one_line=one_line,
+        model_version=result.model_version,
+        generated_at=result.generated_at,
+        calibration_bucket=calibration_bucket,
+    )
+
+
+# ── GET /v1/predict/matchup ───────────────────────────────────────────────────
+#
+# The one live, synchronous web → ml-service call in this codebase (every other
+# prediction is read from the `predictions` table, written ahead of time by the
+# daily cron — see docs/runbook/ml-outage.md). Needed because the fighter-
+# comparison tool lets a user pick ANY two fighters, not just ones with a real
+# scheduled/completed fight between them, so there's no fight_id to pre-batch
+# against. Never writes to `predictions` — a hypothetical pairing isn't a
+# tracked forecast with a future real outcome to calibrate against.
+
+
+@router.get(
+    "/v1/predict/matchup",
+    response_model=MatchupPredictionResponse,
+    response_model_by_alias=True,
+    status_code=200,
+    tags=["predictions"],
+)
+def get_matchup_prediction(
+    fighter_a_id: UUID,
+    fighter_b_id: UUID,
+    request: Request,
+    _: None = Depends(require_api_key),
+) -> MatchupPredictionResponse:
+    if fighter_a_id == fighter_b_id:
+        raise HTTPException(
+            status_code=400, detail="fighter_a_id and fighter_b_id must differ"
+        )
+
+    db = get_db()
+    try:
+        result = predict_matchup(
+            str(fighter_a_id),
+            str(fighter_b_id),
+            model=request.app.state.model,
+            metadata=request.app.state.model_metadata,
+            db=db,
+        )
+    except InsufficientHistoryError:
+        raise
+
+    one_line = _make_one_line(result.top_contributions)
+
+    weight_class = resolve_matchup_weight_class(
+        str(fighter_a_id), str(fighter_b_id), db
+    )
+    gender = "women" if "Women's" in weight_class else "men"
+    bin_min = compute_bin_min(min(result.raw_probability, 0.9))
+    calibration_bucket = f"{weight_class}:{gender}:{bin_min:.1f}"
+
+    return MatchupPredictionResponse(
+        prob_fighter_a=result.calibrated_probability,
+        confidence_band=ConfidenceBandOut(
+            low=result.confidence_band.low, high=result.confidence_band.high
+        ),
         confident=result.confident,
         one_line=one_line,
         model_version=result.model_version,

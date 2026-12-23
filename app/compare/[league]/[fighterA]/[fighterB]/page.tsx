@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { getComparisonPageData, buildComparisonRows } from "@/app/lib/db/queries/compare";
 import type { ComparisonFighterInfo as DBFighterInfo } from "@/app/lib/db/queries/compare";
 import { CompareFilterController } from "./CompareFilterController";
+import { getMatchupPrediction } from "@/app/lib/ml/predictMatchup";
 import { getSituationalStats } from "@/app/lib/db/queries/situational";
 import type { SituationalFilters } from "@/app/lib/db/queries/situational";
 import type { FighterComparisonInfo } from "@/app/components/composite/ComparisonView";
@@ -128,6 +129,13 @@ export default async function ComparePage({
   const data = await getCachedData(league, slugA, slugB);
   if (!data) notFound();
 
+  // Live prediction call (never cached — see app/lib/ml/predictMatchup.ts) kicked
+  // off alongside the situational-stats fetch below so neither blocks the other.
+  const predictionPromise = getMatchupPrediction(
+    data.fighterA.fighter.id,
+    data.fighterB.fighter.id
+  );
+
   // When filters are active, fetch filtered situational stats for both fighters in
   // parallel. getSituationalStats has "use cache" so each (fighterId, filters)
   // combination is cached independently — cache hits keep filter changes fast.
@@ -171,6 +179,7 @@ export default async function ComparePage({
   const fighterA = toFighterComparisonInfo(data.fighterA, filteredStatsA);
   const fighterB = toFighterComparisonInfo(data.fighterB, filteredStatsB);
   const comparisonRows = buildComparisonRows(data.fighterA.careerStats, data.fighterB.careerStats);
+  const prediction = await predictionPromise;
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -200,6 +209,7 @@ export default async function ComparePage({
         fighterA={fighterA}
         fighterB={fighterB}
         comparisonRows={comparisonRows}
+        prediction={prediction}
         initialStance={stance}
         initialRound={round}
         preservedParams={preservedParams}

@@ -7,6 +7,7 @@ import { ComparisonViewTemplate } from "@/app/components/templates/ComparisonVie
 import { ShareableLinkCopy } from "@/app/components/atomic/ShareableLinkCopy";
 import type { FighterComparisonInfo } from "@/app/components/composite/ComparisonView";
 import type { ComparisonViewStatRow } from "@/app/components/composite/ComparisonView";
+import type { ComparisonViewPrediction } from "@/app/components/composite/ComparisonView";
 import type { OpponentStance } from "@/app/components/composite/SituationalSplits";
 
 // Public route — no auth required (FR36).
@@ -26,6 +27,8 @@ export interface CompareFilterControllerProps {
   fighterA: FighterComparisonInfo;
   fighterB: FighterComparisonInfo;
   comparisonRows: ComparisonViewStatRow[];
+  /** null = unavailable; see ComparisonViewProps.prediction. */
+  prediction?: ComparisonViewPrediction | null;
   /** Active stance chip from URL search params — passed as defaultStance to initialize chips. */
   initialStance: OpponentStance | null;
   /** Active round chip from URL search params — passed as defaultRound to initialize chips. */
@@ -38,6 +41,7 @@ export function CompareFilterController({
   fighterA,
   fighterB,
   comparisonRows,
+  prediction,
   initialStance,
   initialRound,
   preservedParams,
@@ -72,6 +76,7 @@ export function CompareFilterController({
         fighterA={fighterA}
         fighterB={fighterB}
         comparisonRows={comparisonRows}
+        prediction={prediction}
         variant="interactive"
         isLoading={isPending}
         onFilterChange={handleFilterChange}

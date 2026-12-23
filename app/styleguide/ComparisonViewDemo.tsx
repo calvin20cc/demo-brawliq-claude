@@ -110,6 +110,12 @@ export function ComparisonViewDemo() {
       fighterA={DEMO_FIGHTER_A}
       fighterB={DEMO_FIGHTER_B}
       comparisonRows={DEMO_COMPARISON_ROWS}
+      prediction={{
+        probFighterA: 0.64,
+        confidenceLow: 0.55,
+        confidenceHigh: 0.73,
+        confident: true,
+      }}
       variant="interactive"
       isLoading={isLoading}
       onFilterChange={handleFilterChange}

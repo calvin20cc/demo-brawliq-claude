@@ -14,6 +14,7 @@ __all__ = [
     "CamelModel",
     "ConfidenceBandOut",
     "HealthResponse",
+    "MatchupPredictionResponse",
     "PostPredictRequest",
     "PredictionResponse",
     "ProblemDetail",
@@ -39,6 +40,19 @@ class ConfidenceBandOut(CamelModel):
 
 class PredictionResponse(CamelModel):
     fight_id: UUID
+    prob_fighter_a: float
+    confidence_band: ConfidenceBandOut
+    confident: bool
+    one_line: str | None
+    model_version: str
+    generated_at: datetime
+    calibration_bucket: str
+
+
+class MatchupPredictionResponse(CamelModel):
+    """Same shape as PredictionResponse, minus `fight_id` — a hypothetical
+    fighter-comparison pairing has no real fight row to key on."""
+
     prob_fighter_a: float
     confidence_band: ConfidenceBandOut
     confident: bool

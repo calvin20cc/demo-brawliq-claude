@@ -189,6 +189,48 @@ def _fetch_current_elo_rating(fighter_id: str, db: Client) -> float | None:
     return float(data["rating"])
 
 
+def _fetch_most_recent_weight_class(fighter_id: str, db: Client) -> str | None:
+    """Weight class of this fighter's most recent *rated* fight.
+
+    Same "most recent rated fight's weight class" semantics as the TS side's
+    `mrwc` lateral join (rankings.ts) — a fighter has no single fixed weight
+    class (they move between divisions), so this is the best available
+    estimate when there's no real fight row to read `weight_class` from
+    directly (used by `predict_matchup` for a hypothetical pairing).
+    """
+    result = (
+        db.table("fighter_rating_history")
+        .select("rated_at, fights(weight_class)")
+        .eq("fighter_id", fighter_id)
+        .order("rated_at", desc=True, nullsfirst=False)
+        .limit(1)
+        .execute()
+    )
+    rows = cast(list[dict[str, Any]], result.data or [])
+    if not rows:
+        return None
+    fight = cast(dict[str, Any] | None, rows[0].get("fights"))
+    return str(fight["weight_class"]) if fight and fight.get("weight_class") else None
+
+
+def resolve_matchup_weight_class(
+    fighter_a_id: str, fighter_b_id: str, db: Client
+) -> str:
+    """Weight class for a hypothetical (no real fight row) pairing.
+
+    Fighter A's most recent rated fight's weight class, falling back to
+    fighter B's, falling back to `""` (same "unknown" convention `predict()`
+    uses when a real fight row's `weight_class` is null). Public — also used
+    by the `/v1/predict/matchup` router to compute `calibration_bucket`
+    without duplicating this fallback logic.
+    """
+    return (
+        _fetch_most_recent_weight_class(fighter_a_id, db)
+        or _fetch_most_recent_weight_class(fighter_b_id, db)
+        or ""
+    )
+
+
 def _fetch_fighter_history(fighter_id: str, db: Client) -> FighterHistory:
     """Fetch all completed fights for a fighter and build a FighterHistory."""
     fighter_res = (
@@ -370,17 +412,87 @@ def predict(
     if db is None:
         db = _get_db()
 
-    settings = get_settings()
-    feature_names: list[str] = cast(list[str], metadata.get("feature_list", []))
-    model_version: str = cast(str, metadata.get("model_version", "unknown"))
-
-    log.info("predict_started", fight_id=str(fight_id), model_version=model_version)
-
     fight_row = _fetch_fight_row(fight_id, db)
     event_date = date.fromisoformat(str(fight_row["events"]["event_date"])[:10])
     fighter_a_id: str = str(fight_row["fighter_a_id"])
     fighter_b_id: str = str(fight_row["fighter_b_id"])
     weight_class: str = str(fight_row.get("weight_class") or "")
+
+    log.info("predict_started", fight_id=str(fight_id))
+    return _predict_core(
+        fighter_a_id,
+        fighter_b_id,
+        event_date=event_date,
+        weight_class=weight_class,
+        model=model,
+        metadata=metadata,
+        db=db,
+        log_context={"fight_id": str(fight_id)},
+    )
+
+
+def predict_matchup(
+    fighter_a_id: str,
+    fighter_b_id: str,
+    *,
+    model: Any,
+    metadata: dict[str, Any],
+    db: Client | None = None,
+) -> PredictionResult:
+    """Return a calibrated prediction for a hypothetical pairing (no real fight).
+
+    Used by the fighter-comparison tool, which lets a user compare any two
+    fighters — not just ones with a real scheduled/completed fight between
+    them, so there is no `fight_id`/`weight_class`/`event_date` to read from a
+    `fights` row the way `predict()` does. `event_date` is "today" (a
+    right-now estimate, not a point-in-time historical one); `weight_class`
+    is each fighter's *most recent rated fight's* weight class (fighter A's,
+    falling back to fighter B's, since a fighter has no single fixed
+    division) — same fallback-to-current-best-estimate posture as Story
+    7.4's `elo_rating_before` inference path. Never written to `predictions`
+    (there's no real fight to attach the row to, and it isn't a tracked
+    forecast for calibration purposes).
+
+    Raises:
+        InsufficientHistoryError: Either fighter has <3 prior fights.
+    """
+    from ml_service.db import get_db as _get_db
+
+    if db is None:
+        db = _get_db()
+
+    weight_class = resolve_matchup_weight_class(fighter_a_id, fighter_b_id, db)
+
+    log.info(
+        "predict_matchup_started", fighter_a_id=fighter_a_id, fighter_b_id=fighter_b_id
+    )
+    return _predict_core(
+        fighter_a_id,
+        fighter_b_id,
+        event_date=datetime.now(UTC).date(),
+        weight_class=weight_class,
+        model=model,
+        metadata=metadata,
+        db=db,
+        log_context={"fighter_a_id": fighter_a_id, "fighter_b_id": fighter_b_id},
+    )
+
+
+def _predict_core(
+    fighter_a_id: str,
+    fighter_b_id: str,
+    *,
+    event_date: date,
+    weight_class: str,
+    model: Any,
+    metadata: dict[str, Any],
+    db: Client,
+    log_context: dict[str, str],
+) -> PredictionResult:
+    """Shared prediction logic for `predict()` and `predict_matchup()`."""
+    settings = get_settings()
+    feature_names: list[str] = cast(list[str], metadata.get("feature_list", []))
+    model_version: str = cast(str, metadata.get("model_version", "unknown"))
     gender = "women" if "Women's" in weight_class else "men"
 
     history_a = _fetch_fighter_history(fighter_a_id, db)
@@ -430,10 +542,10 @@ def predict(
 
     log.info(
         "predict_complete",
-        fight_id=str(fight_id),
         raw_probability=f"{raw_probability:.4f}",
         calibrated_probability=f"{calibrated_probability:.4f}",
         confident=confident,
+        **log_context,
     )
 
     return PredictionResult(

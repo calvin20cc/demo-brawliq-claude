@@ -16,11 +16,13 @@ from ml_service.models.predictor import (
     _build_inference_vector,
     _compute_shap_contributions,
     _fetch_current_elo_rating,
+    _fetch_most_recent_weight_class,
     _fill_opponent_prior_win_pct,
     _get_base_model,
     _lookup_calibration,
     compute_bin_min,
     predict,
+    predict_matchup,
 )
 from ml_service.training.features import (
     FEATURE_SCHEMA,
@@ -518,3 +520,98 @@ def test_predict_integration_returns_valid_result() -> None:
     assert isinstance(result.confident, bool)
     assert isinstance(result.confidence_band, ConfidenceBand)
     assert result.confidence_band.low <= result.confidence_band.high
+
+
+# ── _fetch_most_recent_weight_class ───────────────────────────────────────────
+
+
+def test_fetch_most_recent_weight_class_returns_value() -> None:
+    mock_db = MagicMock()
+    chain = mock_db.table.return_value.select.return_value.eq.return_value
+    chain.order.return_value.limit.return_value.execute.return_value.data = [
+        {"rated_at": "2026-01-01", "fights": {"weight_class": "Lightweight"}}
+    ]
+    result = _fetch_most_recent_weight_class("fighter-1", mock_db)
+    assert result == "Lightweight"
+
+
+def test_fetch_most_recent_weight_class_returns_none_when_no_rows() -> None:
+    mock_db = MagicMock()
+    chain = mock_db.table.return_value.select.return_value.eq.return_value
+    chain.order.return_value.limit.return_value.execute.return_value.data = []
+    result = _fetch_most_recent_weight_class("fighter-1", mock_db)
+    assert result is None
+
+
+def test_fetch_most_recent_weight_class_returns_none_when_embed_is_null() -> None:
+    # A fighter_rating_history row whose fight was deleted/unlinked (embed is null).
+    mock_db = MagicMock()
+    chain = mock_db.table.return_value.select.return_value.eq.return_value
+    chain.order.return_value.limit.return_value.execute.return_value.data = [
+        {"rated_at": "2026-01-01", "fights": None}
+    ]
+    result = _fetch_most_recent_weight_class("fighter-1", mock_db)
+    assert result is None
+
+
+# ── predict_matchup ────────────────────────────────────────────────────────────
+
+
+def test_predict_matchup_integration_returns_valid_result() -> None:
+    """Full predict_matchup() path with a tiny fitted model and mocked DB —
+    no fight_id, weight_class resolved from fighter A's most recent fight,
+    never writes to the predictions table (the caller — the router — decides
+    that, and this function never touches `db.table("predictions")`)."""
+    from sklearn.linear_model import LogisticRegression
+
+    rng = np.random.default_rng(7)
+    n = 200
+    X_syn = rng.standard_normal((n, 3)).astype(np.float64)
+    y_syn = (X_syn[:, 0] > 0).astype(int)
+    model = LogisticRegression(C=1.0, max_iter=500, random_state=7)
+    model.fit(X_syn, y_syn)
+
+    feature_names = [
+        "win_pct",
+        "b_win_pct",
+        "fighter_a_minus_fighter_b_win_pct",
+    ]
+    metadata = {
+        "model_version": "predictor-integration-test",
+        "feature_list": feature_names,
+    }
+
+    fa_id = str(uuid.uuid4())
+    fb_id = str(uuid.uuid4())
+    history_a = _make_history(fa_id)
+    history_b = _make_history(fb_id)
+    X_inference = rng.standard_normal((1, 3)).astype(np.float64)
+
+    with (
+        patch(
+            "ml_service.models.predictor._fetch_most_recent_weight_class",
+            return_value="Welterweight",
+        ) as mock_weight_class,
+        patch("ml_service.models.predictor._fetch_fighter_history") as mock_hist,
+        patch(
+            "ml_service.models.predictor._fetch_current_elo_rating", return_value=None
+        ),
+        patch("ml_service.models.predictor._fill_opponent_prior_win_pct"),
+        patch("ml_service.models.predictor._build_inference_vector") as mock_vec,
+        patch("ml_service.models.predictor._lookup_calibration", return_value=None),
+        patch(
+            "ml_service.models.predictor._compute_shap_contributions", return_value=[]
+        ),
+    ):
+        mock_hist.side_effect = [history_a, history_b]
+        mock_vec.return_value = X_inference
+
+        result = predict_matchup(
+            fa_id, fb_id, model=model, metadata=metadata, db=MagicMock()
+        )
+
+    assert isinstance(result, PredictionResult)
+    assert 0.0 <= result.calibrated_probability <= 1.0
+    # Only fighter A's weight class was needed — the `or` fallback short-circuits.
+    mock_weight_class.assert_called_once()
+    assert mock_weight_class.call_args.args[0] == fa_id

@@ -23,7 +23,11 @@ vi.mock("next/image", () => ({
 }));
 
 import { ComparisonView, ComparisonViewSkeleton } from "./ComparisonView";
-import type { FighterComparisonInfo, ComparisonViewStatRow } from "./ComparisonView";
+import type {
+  FighterComparisonInfo,
+  ComparisonViewStatRow,
+  ComparisonViewPrediction,
+} from "./ComparisonView";
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -94,12 +98,13 @@ const COMPARISON_ROWS: ComparisonViewStatRow[] = [
   { label: "Takedowns", leftValue: 15, rightValue: 3, favored: "left" },
 ];
 
-function renderInteractive() {
+function renderInteractive(prediction?: ComparisonViewPrediction | null) {
   return render(
     <ComparisonView
       fighterA={FIGHTER_A}
       fighterB={FIGHTER_B}
       comparisonRows={COMPARISON_ROWS}
+      prediction={prediction}
       variant="interactive"
     />
   );
@@ -137,10 +142,37 @@ describe("ComparisonView — structure", () => {
     expect(screen.getByRole("article").textContent).toContain("26-7-0");
   });
 
-  it("renders the PredictionBar placeholder with accessible role", () => {
+  it("renders the unavailable state when prediction is undefined (not passed)", () => {
     renderInteractive();
+    expect(screen.getByText(/prediction temporarily unavailable/i)).toBeInTheDocument();
+  });
+
+  it("renders the unavailable state when prediction is null (service down / insufficient history)", () => {
+    renderInteractive(null);
+    expect(screen.getByText(/prediction temporarily unavailable/i)).toBeInTheDocument();
+  });
+
+  it("renders a real PredictionBar when a prediction is provided", () => {
+    renderInteractive({
+      probFighterA: 0.64,
+      confidenceLow: 0.55,
+      confidenceHigh: 0.73,
+      confident: true,
+    });
     expect(
-      screen.getByRole("img", { name: /prediction coming with the ml rollout/i })
+      screen.getByRole("img", { name: /favors ilia topuria with 64% probability/i })
+    ).toBeInTheDocument();
+  });
+
+  it("favors fighter B when probFighterA is below 0.5", () => {
+    renderInteractive({
+      probFighterA: 0.3,
+      confidenceLow: 0.2,
+      confidenceHigh: 0.4,
+      confident: true,
+    });
+    expect(
+      screen.getByRole("img", { name: /favors max holloway with 70% probability/i })
     ).toBeInTheDocument();
   });
 });

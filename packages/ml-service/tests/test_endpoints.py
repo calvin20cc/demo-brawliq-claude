@@ -132,6 +132,65 @@ def test_post_predict_422_insufficient_history(client: TestClient) -> None:
     assert "detail" in body
 
 
+# ── GET /v1/predict/matchup ───────────────────────────────────────────────────
+
+FIGHTER_A_ID = "22222222-2222-2222-2222-222222222222"
+FIGHTER_B_ID = "33333333-3333-3333-3333-333333333333"
+
+
+def test_get_matchup_predict_200(client: TestClient) -> None:
+    mock_db = MagicMock()
+    pred_result = _make_prediction_result()
+
+    with (
+        patch("ml_service.routers.predict.predict_matchup", return_value=pred_result),
+        patch(
+            "ml_service.routers.predict.resolve_matchup_weight_class",
+            return_value="Welterweight",
+        ),
+        patch("ml_service.routers.predict.get_db", return_value=mock_db),
+    ):
+        response = client.get(
+            f"/v1/predict/matchup?fighter_a_id={FIGHTER_A_ID}&fighter_b_id={FIGHTER_B_ID}"
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert "fightId" not in body
+    assert body["probFighterA"] == pytest.approx(0.62)
+    assert body["confident"] is True
+    assert body["oneLine"] == "Edge in striking accuracy"
+    assert body["modelVersion"] == "test-v0"
+    assert body["calibrationBucket"] == "Welterweight:men:0.6"
+    # Never writes to the predictions table — a hypothetical pairing isn't a
+    # tracked forecast.
+    mock_db.table.return_value.upsert.assert_not_called()
+
+
+def test_get_matchup_predict_400_same_fighter(client: TestClient) -> None:
+    response = client.get(
+        f"/v1/predict/matchup?fighter_a_id={FIGHTER_A_ID}&fighter_b_id={FIGHTER_A_ID}"
+    )
+    assert response.status_code == 400
+
+
+def test_get_matchup_predict_422_insufficient_history(client: TestClient) -> None:
+    from ml_service.models import InsufficientHistoryError
+
+    with patch(
+        "ml_service.routers.predict.predict_matchup",
+        side_effect=InsufficientHistoryError("fighter has <3 prior fights"),
+    ):
+        response = client.get(
+            f"/v1/predict/matchup?fighter_a_id={FIGHTER_A_ID}&fighter_b_id={FIGHTER_B_ID}"
+        )
+
+    assert response.status_code == 422
+    body = response.json()
+    assert body["status"] == 422
+    assert "insufficient-history" in body["type"]
+
+
 # ── GET /v1/calibration ───────────────────────────────────────────────────────
 
 
