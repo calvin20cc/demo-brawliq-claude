@@ -1,6 +1,6 @@
 # Story 7.3: Show Elo on Fighter and Fight Pages
 
-**Status:** review
+**Status:** done
 **Epic:** 7 — Fighter Elo Ratings & Rankings (Growth, pulled forward)
 **Story Key:** 7-3-show-elo-on-fighter-and-fight-pages
 
@@ -245,3 +245,11 @@ Rating" `StatGrid` row to the fight page. All 2 Open Questions taken at their re
   `HANGING_PROMISE_REJECTION` noise on unrelated `/account*` auth routes (present before this
   story); `/[league]/fighter/[slug]` and `/[league]/fight/[eventSlug]/[matchupSlug]` both build
   cleanly as Partial Prerender routes.
+
+### Code Review (review → done)
+
+Medium-effort review of this story's diff (alongside Story 7.2's committed diff) found no bugs
+across 169 affected tests. The one actionable item came from the paired 7.2 review: a
+pre-existing draw-detection bug in `queries/fighters.ts` that now visibly diverged from this
+story's and 7.2's correct logic. Fixed in follow-up commits `b84beb2` (the flagged file) and
+`9813321` (the three remaining call sites with the same bug), both re-reviewed clean.

@@ -1,6 +1,6 @@
 # Story 7.2: Rankings Page at /[league]/rankings
 
-**Status:** review
+**Status:** done
 **Epic:** 7 — Fighter Elo Ratings & Rankings (Growth, pulled forward)
 **Story Key:** 7-2-rankings-page-at-league-rankings
 
@@ -293,3 +293,14 @@ afterward; nothing from that verification ships.
   `app/actions/adminCache.test.ts` — updated for the fourth known tag (see Deviations above).
 - `docs/admin-cache.md` — `KNOWN_TAGS` line updated to include `"ratings"` and a note that
   rankings reuses it rather than getting its own tag.
+
+### Code Review (review → done)
+
+Medium-effort review of the committed diff (alongside Story 7.3's) found no important/blocking
+bugs. One pre-existing bug surfaced: `queries/fighters.ts`'s W-L-D draw detection
+(`method.toLowerCase().includes("draw")`, always false against real data) visibly diverged from
+this story's own corrected `winnerId === null && method.startsWith("Decision - ")` check in
+`rankings.ts`. Fixed in a follow-up commit (`b84beb2`), then swept to the three remaining call
+sites that had the same bug (`queries/fight.ts`, `queries/compare.ts`,
+`FightPageTemplate.tsx` — commit `9813321`, itself re-reviewed clean). Remaining nits (null
+weight-class-rank edge case, a lateral-join performance note) were minor and left as-is.
