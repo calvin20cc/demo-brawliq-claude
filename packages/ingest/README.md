@@ -117,3 +117,36 @@ what to do when one fires.
 ```sql
 select max(finished_at) from ingest_runs where status = 'success';
 ```
+
+## Elo ratings (Story 7.1)
+
+Fighter rankings, not betting data (FR27) — `fighter_ratings`/`fighter_rating_history`
+(migration `0016_fighter_ratings.sql`) hold a single pound-for-pound Elo rating per
+fighter, computed entirely from `fights` rows already in the database. This ships
+no UI; the rankings page, profile/fight-page display, and any ML use of ratings
+are later stories (7.2-7.4).
+
+```bash
+uv run python -m ingest.ratings --help
+uv run python -m ingest.ratings            # every league
+uv run python -m ingest.ratings --league ufc
+```
+
+- **Full recompute, not incremental** (`ingest/elo.py`'s `compute_ratings`): every
+  run replays every completed fight from `INITIAL_RATING = 1500` in event order
+  (`event_date`, then `bout_order`, then `created_at`), so a corrected historical
+  result just works on the next run — there is no persisted intermediate state to
+  drift. The write is atomic per league (`replace_fighter_ratings()` Postgres
+  function), so a failure mid-run leaves the previous ratings intact.
+- **Constants** (all in `ingest/elo.py`, each commented): `DEFAULT_K = 32` (the
+  standard "volatile" Elo K-factor), `FINISH_MULTIPLIER = 1.2` (KO/TKO and
+  submission finishes move ratings a bit more than a decision does). A draw is a
+  decision-method fight with no winner (there is no distinct `"Draw"` string in
+  real data); a no-contest/overturned/other void result leaves ratings unchanged.
+- **Scheduling:** `.github/workflows/cron-ratings-daily.yml`, 09:15 UTC — 15
+  minutes after the daily ingest, as its own job so a ratings failure is never
+  confused with an ingest failure. Also runnable on demand
+  (`workflow_dispatch`).
+- **Failure alerting:** same shape as the ingest worker — exceptions go to
+  Sentry (`service: ingest`), and the run logs a structured
+  `ratings_run_start`/`ratings_run_complete` line with counts.

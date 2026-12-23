@@ -29,12 +29,21 @@ const EXPECTED_TABLES = [
   "predictions",
   "predictionOutcomes",
   "modelCalibration",
+  "fighterRatingHistory",
+  "fighterRatings",
   "users",
   "follows",
   "dataExportRequests",
 ] as const;
 
-const factTables = ["fighters", "events", "fights", "rounds"] as const;
+const factTables = [
+  "fighters",
+  "events",
+  "fights",
+  "rounds",
+  "fighterRatingHistory",
+  "fighterRatings",
+] as const;
 
 function columnNames(table: PgTable): string[] {
   return Object.values(getTableColumns(table)).map((c) => c.name);
@@ -65,6 +74,47 @@ describe("db schema", () => {
     const names = columnNames(schema.leagues);
     expect(names).not.toContain("league_id");
     expect(names).not.toContain("data_source");
+  });
+
+  describe("Elo ratings (Story 7.1)", () => {
+    it("fighter_rating_history has a unique (fight_id, fighter_id) index and a (fighter_id, rated_at) index", () => {
+      const { indexes } = getTableConfig(schema.fighterRatingHistory);
+      const byName = Object.fromEntries(indexes.map((i) => [i.config.name, i.config]));
+      const unique = byName["idx_fighter_rating_history_fight_id_fighter_id"];
+      expect(unique?.unique).toBe(true);
+      expect(unique?.columns.map((c: unknown) => (c as { name: string }).name)).toEqual([
+        "fight_id",
+        "fighter_id",
+      ]);
+      const byFighter = byName["idx_fighter_rating_history_fighter_id_rated_at"];
+      expect(byFighter?.columns.map((c: unknown) => (c as { name: string }).name)).toEqual([
+        "fighter_id",
+        "rated_at",
+      ]);
+    });
+
+    it("fighter_rating_history references fights and fighters", () => {
+      const { foreignKeys } = getTableConfig(schema.fighterRatingHistory);
+      expect(
+        foreignKeys
+          .find((f) => f.reference().columns.some((c) => c.name === "fight_id"))
+          ?.reference().foreignTable
+      ).toBe(schema.fights);
+      expect(
+        foreignKeys
+          .find((f) => f.reference().columns.some((c) => c.name === "fighter_id"))
+          ?.reference().foreignTable
+      ).toBe(schema.fighters);
+    });
+
+    it("fighter_ratings has a unique fighter_id index and defaults rated_fights to 0", () => {
+      const { indexes } = getTableConfig(schema.fighterRatings);
+      const unique = indexes.find((i) => i.config.name === "idx_fighter_ratings_fighter_id");
+      expect(unique?.config.unique).toBe(true);
+      const cols = getTableColumns(schema.fighterRatings);
+      expect(cols.ratedFights.default).toBe(0);
+      expect(cols.lastFoughtAt.notNull).toBe(false);
+    });
   });
 
   describe("user-domain tables (Story 5.3)", () => {

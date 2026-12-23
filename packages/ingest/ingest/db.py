@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, cast
 from supabase import create_client
 
 from .config import get_settings
+from .elo import FighterRatingResult, FightInput, RatingHistoryRow
 from .models import ParsedEvent, ParsedFight, ParsedFighter, ParsedRound
 
 if TYPE_CHECKING:  # supabase ships no stubs; only needed for annotations.
@@ -42,6 +43,15 @@ def _first_id(response: Any) -> str:
     if not data:
         raise RuntimeError("expected a returned row with an id, got none")
     return cast(str, data[0]["id"])
+
+
+def _parse_dt(value: Any) -> datetime | None:
+    """Parse a PostgREST-returned ISO timestamp string; passes datetimes through."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value
+    return datetime.fromisoformat(cast(str, value))
 
 
 class IngestRepository:
@@ -294,3 +304,97 @@ class IngestRepository:
             .execute()
         )
         return len(res.data or [])
+
+    # ── Elo ratings (Story 7.1) ──────────────────────────────────────────
+    def list_league_slugs(self) -> list[str]:
+        """All known league slugs, for a `--league`-less ratings recompute."""
+        res = self._c.table("leagues").select("slug").execute()
+        return [str(r["slug"]) for r in cast(list[dict[str, Any]], res.data or [])]
+
+    def load_completed_fights(self, league_id: str) -> list[FightInput]:
+        """Every `status='completed'` fight in a league, as the Elo engine needs it.
+
+        Two plain selects (fights, then their events) rather than a PostgREST
+        embedded join, so this stays testable against `FakeDB` without needing
+        join support there.
+        """
+        fights_res = (
+            self._c.table("fights")
+            .select(
+                "id, event_id, fighter_a_id, fighter_b_id, winner_id, method, "
+                "bout_order, created_at"
+            )
+            .eq("league_id", league_id)
+            .eq("status", "completed")
+            .execute()
+        )
+        fight_rows = cast(list[dict[str, Any]], fights_res.data or [])
+
+        event_dates: dict[str, Any] = {}
+        if fight_rows:
+            events_res = (
+                self._c.table("events")
+                .select("id, event_date")
+                .eq("league_id", league_id)
+                .execute()
+            )
+            for row in cast(list[dict[str, Any]], events_res.data or []):
+                event_dates[str(row["id"])] = row.get("event_date")
+
+        return [
+            FightInput(
+                fight_id=str(row["id"]),
+                fighter_a_id=str(row["fighter_a_id"]),
+                fighter_b_id=str(row["fighter_b_id"]),
+                winner_id=(str(row["winner_id"]) if row.get("winner_id") else None),
+                method=cast(str | None, row.get("method")),
+                event_date=_parse_dt(event_dates.get(str(row["event_id"]))),
+                bout_order=cast(int | None, row.get("bout_order")),
+                created_at=cast(datetime, _parse_dt(row["created_at"])),
+            )
+            for row in fight_rows
+        ]
+
+    def replace_ratings(
+        self,
+        *,
+        league_id: str,
+        data_source: str,
+        history: list[RatingHistoryRow],
+        ratings: list[FighterRatingResult],
+    ) -> None:
+        """Atomically replace one league's ratings (AC2): a single RPC call, not a
+        delete-then-insert over two round trips, so a mid-run failure leaves the
+        previous ratings intact rather than half-updated.
+        """
+        history_payload = [
+            {
+                "fight_id": h.fight_id,
+                "fighter_id": h.fighter_id,
+                "rating_before": h.rating_before,
+                "rating_after": h.rating_after,
+                "k_factor": h.k_factor,
+                "rated_at": h.rated_at.isoformat() if h.rated_at else None,
+            }
+            for h in history
+        ]
+        ratings_payload = [
+            {
+                "fighter_id": r.fighter_id,
+                "rating": r.rating,
+                "rated_fights": r.rated_fights,
+                "last_fought_at": (
+                    r.last_fought_at.isoformat() if r.last_fought_at else None
+                ),
+            }
+            for r in ratings
+        ]
+        self._c.rpc(
+            "replace_fighter_ratings",
+            {
+                "p_league_id": league_id,
+                "p_data_source": data_source,
+                "p_history": history_payload,
+                "p_ratings": ratings_payload,
+            },
+        ).execute()

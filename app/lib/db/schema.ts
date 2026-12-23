@@ -272,6 +272,53 @@ export const modelCalibration = pgTable(
   ]
 );
 
+// ── Elo ratings (Story 7.1) ─────────────────────────────────────────────────
+// Fact tables per AR7/AR8 (league_id + data_source), like fighters/events/fights/rounds — but
+// written by `packages/ingest/ingest/ratings.py`, not the scrape-upsert path, and always a
+// wholesale replace (full recompute, AC2) via the `replace_fighter_ratings()` Postgres function
+// (migration 0016), never a row-by-row upsert from this app. Not betting data (FR27).
+
+// One row per (fight, fighter): the rating change that fight caused. `rated_at` mirrors the
+// fight's event date, so point-in-time lookups (Story 7.4) don't need to join to events.
+export const fighterRatingHistory = pgTable(
+  "fighter_rating_history",
+  {
+    ...baseColumns,
+    ...factColumns,
+    fightId: uuid("fight_id")
+      .notNull()
+      .references(() => fights.id),
+    fighterId: uuid("fighter_id")
+      .notNull()
+      .references(() => fighters.id),
+    ratingBefore: doublePrecision("rating_before").notNull(),
+    ratingAfter: doublePrecision("rating_after").notNull(),
+    kFactor: doublePrecision("k_factor").notNull(),
+    ratedAt: timestamp("rated_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("idx_fighter_rating_history_fight_id_fighter_id").on(t.fightId, t.fighterId),
+    index("idx_fighter_rating_history_fighter_id_rated_at").on(t.fighterId, t.ratedAt),
+  ]
+);
+
+// One row per fighter: the current rating after the latest full recompute (one pound-for-pound
+// rating, not per-weight-class — see the 7.1 story's Dev Notes).
+export const fighterRatings = pgTable(
+  "fighter_ratings",
+  {
+    ...baseColumns,
+    ...factColumns,
+    fighterId: uuid("fighter_id")
+      .notNull()
+      .references(() => fighters.id),
+    rating: doublePrecision("rating").notNull(),
+    ratedFights: integer("rated_fights").notNull().default(0),
+    lastFoughtAt: timestamp("last_fought_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("idx_fighter_ratings_fighter_id").on(t.fighterId)]
+);
+
 // Columns per AR9. `timestamp` is the event time; created_at/updated_at satisfy AC#3.
 export const auditLog = pgTable("audit_log", {
   ...baseColumns,

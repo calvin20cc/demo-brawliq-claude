@@ -160,6 +160,50 @@ class _Query:
         return _Result([r for r in rows if self._matches(r)])
 
 
+class _RpcCall:
+    """Chainable stand-in for supabase-py's `.rpc(name, params).execute()`.
+
+    Only ``replace_fighter_ratings`` is implemented (the one RPC the ingest
+    worker calls, Story 7.1) — it mirrors the real Postgres function's
+    delete-then-insert-per-league semantics directly against ``db.tables``.
+    """
+
+    def __init__(self, db: FakeDB, name: str, params: dict[str, Any]) -> None:
+        self._db = db
+        self._name = name
+        self._params = params
+
+    def execute(self) -> _Result:
+        if self._name != "replace_fighter_ratings":
+            raise NotImplementedError(f"FakeDB.rpc: unhandled function {self._name!r}")
+        league_id = self._params["p_league_id"]
+        data_source = self._params["p_data_source"]
+        history_table = self._db.tables.setdefault("fighter_rating_history", [])
+        ratings_table = self._db.tables.setdefault("fighter_ratings", [])
+        history_table[:] = [r for r in history_table if r.get("league_id") != league_id]
+        ratings_table[:] = [r for r in ratings_table if r.get("league_id") != league_id]
+        for row in self._params["p_history"]:
+            history_table.append(
+                {
+                    **row,
+                    "id": str(uuid.uuid4()),
+                    "league_id": league_id,
+                    "data_source": data_source,
+                }
+            )
+        for row in self._params["p_ratings"]:
+            ratings_table.append(
+                {
+                    **row,
+                    "id": str(uuid.uuid4()),
+                    "league_id": league_id,
+                    "data_source": data_source,
+                }
+            )
+        self._db.calls.append(("rpc", self._name, self._params, None))
+        return _Result([])
+
+
 class FakeDB:
     """In-memory stand-in for the supabase-py client's table API."""
 
@@ -170,3 +214,6 @@ class FakeDB:
 
     def table(self, name: str) -> _Query:
         return _Query(self, name)
+
+    def rpc(self, name: str, params: dict[str, Any]) -> _RpcCall:
+        return _RpcCall(self, name, params)

@@ -25,6 +25,7 @@ dev = [
 
 [project.scripts]
 ingest = "ingest.run:main"
+ratings = "ingest.ratings:main"
 
 [build-system]
 requires = ["hatchling"]

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from ingest.db import IngestRepository
+from ingest.elo import FighterRatingResult, RatingHistoryRow
 from ingest.models import ParsedEvent, ParsedFighter, ParsedRound
 from tests.conftest import FakeDB
 
@@ -95,3 +98,144 @@ def test_upsert_rounds_empty_is_noop() -> None:
         repo.upsert_rounds([], fight_id="F", league_id="L", data_source="ufcstats") == 0
     )
     assert "rounds" not in db.tables
+
+
+# ── Elo ratings (Story 7.1) ───────────────────────────────────────────────────
+
+
+def test_list_league_slugs_returns_every_league() -> None:
+    repo, db = _repo()
+    repo.resolve_league_id("ufc")
+    db.tables["leagues"].append({"id": "x", "slug": "bellator", "name": "BELLATOR"})
+    assert sorted(repo.list_league_slugs()) == ["bellator", "ufc"]
+
+
+def test_load_completed_fights_only_returns_completed_fights_in_the_league() -> None:
+    repo, db = _repo()
+    db.tables["events"] = [
+        {"id": "e1", "league_id": "L", "event_date": "2026-01-01T00:00:00+00:00"}
+    ]
+    db.tables["fights"] = [
+        {
+            "id": "f1",
+            "event_id": "e1",
+            "fighter_a_id": "a",
+            "fighter_b_id": "b",
+            "winner_id": "a",
+            "method": "KO/TKO",
+            "bout_order": 1,
+            "status": "completed",
+            "league_id": "L",
+            "created_at": "2026-01-01T00:00:00+00:00",
+        },
+        {
+            "id": "f2",
+            "event_id": "e1",
+            "fighter_a_id": "a",
+            "fighter_b_id": "b",
+            "winner_id": None,
+            "method": None,
+            "bout_order": 2,
+            "status": "scheduled",  # not completed: excluded
+            "league_id": "L",
+            "created_at": "2026-01-02T00:00:00+00:00",
+        },
+        {
+            "id": "f3",
+            "event_id": "e1",
+            "fighter_a_id": "a",
+            "fighter_b_id": "b",
+            "winner_id": "a",
+            "method": "KO/TKO",
+            "bout_order": 3,
+            "status": "completed",
+            "league_id": "OTHER-LEAGUE",  # different league: excluded
+            "created_at": "2026-01-03T00:00:00+00:00",
+        },
+    ]
+
+    fights = repo.load_completed_fights("L")
+
+    assert [f.fight_id for f in fights] == ["f1"]
+    assert fights[0].winner_id == "a"
+    assert fights[0].event_date == datetime(2026, 1, 1, tzinfo=UTC)
+    assert fights[0].created_at == datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def test_load_completed_fights_handles_a_missing_event_date() -> None:
+    repo, db = _repo()
+    db.tables["events"] = [{"id": "e1", "league_id": "L", "event_date": None}]
+    db.tables["fights"] = [
+        {
+            "id": "f1",
+            "event_id": "e1",
+            "fighter_a_id": "a",
+            "fighter_b_id": "b",
+            "winner_id": "a",
+            "method": "KO/TKO",
+            "bout_order": None,
+            "status": "completed",
+            "league_id": "L",
+            "created_at": "2026-01-01T00:00:00+00:00",
+        }
+    ]
+    fights = repo.load_completed_fights("L")
+    assert fights[0].event_date is None
+    assert fights[0].bout_order is None
+
+
+def test_replace_ratings_calls_the_rpc_and_fake_persists_rows() -> None:
+    repo, db = _repo()
+    history = [
+        RatingHistoryRow(
+            fight_id="f1",
+            fighter_id="a",
+            rating_before=1500.0,
+            rating_after=1516.0,
+            k_factor=32.0,
+            rated_at=datetime(2026, 1, 1, tzinfo=UTC),
+        ),
+        RatingHistoryRow(
+            fight_id="f1",
+            fighter_id="b",
+            rating_before=1500.0,
+            rating_after=1484.0,
+            k_factor=32.0,
+            rated_at=datetime(2026, 1, 1, tzinfo=UTC),
+        ),
+    ]
+    ratings = [
+        FighterRatingResult(
+            fighter_id="a", rating=1516.0, rated_fights=1, last_fought_at=None
+        ),
+        FighterRatingResult(
+            fighter_id="b", rating=1484.0, rated_fights=1, last_fought_at=None
+        ),
+    ]
+
+    repo.replace_ratings(
+        league_id="L", data_source="elo", history=history, ratings=ratings
+    )
+
+    assert len(db.tables["fighter_rating_history"]) == 2
+    assert len(db.tables["fighter_ratings"]) == 2
+    assert all(r["league_id"] == "L" for r in db.tables["fighter_ratings"])
+    assert all(r["data_source"] == "elo" for r in db.tables["fighter_rating_history"])
+    op = db.calls[-1]
+    assert op[0] == "rpc" and op[1] == "replace_fighter_ratings"
+
+
+def test_replace_ratings_replaces_rather_than_appends_on_rerun() -> None:
+    repo, db = _repo()
+    ratings_v1 = [
+        FighterRatingResult(
+            fighter_id="a", rating=1516.0, rated_fights=1, last_fought_at=None
+        )
+    ]
+    repo.replace_ratings(
+        league_id="L", data_source="elo", history=[], ratings=ratings_v1
+    )
+    repo.replace_ratings(
+        league_id="L", data_source="elo", history=[], ratings=ratings_v1
+    )
+    assert len(db.tables["fighter_ratings"]) == 1

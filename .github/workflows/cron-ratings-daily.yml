@@ -1,0 +1,64 @@
+name: Daily Ratings
+
+# Recomputes Elo ratings for every league from scratch (Story 7.1, packages/ingest,
+# `python -m ingest.ratings`). A full recompute, not incremental, so a late-corrected
+# historical result (a renamed/re-keyed event, a fixed method) just works on the next run.
+#
+# A separate workflow from the daily ingest (09:00 UTC), not a step inside it: ratings
+# failing must never be confused with, or mark failed, the ingest run itself (same
+# separation cron-predict-daily.yml already uses for ML predictions). Scheduled 15
+# minutes after ingest so the day's newly-ingested fights are rated the same day.
+#
+# Requires the repository secrets SUPABASE_URL and SUPABASE_SECRET_KEY (the sb_secret_…
+# key), already used by the ingest workflow.
+
+on:
+  schedule:
+    - cron: "15 9 * * *" # 09:15 UTC, 15 minutes after the daily ingest
+  workflow_dispatch: {} # manual runs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cron-ratings-daily
+  cancel-in-progress: false
+
+jobs:
+  ratings:
+    name: Recompute Elo ratings
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    defaults:
+      run:
+        working-directory: packages/ingest
+
+    # Actions are pinned to full commit SHAs (tag in the comment): this job holds
+    # SUPABASE_SECRET_KEY, and a mutable tag like @v5 could be repointed at malicious code.
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Set up uv (Python 3.12)
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          enable-cache: true
+
+      - name: Install runtime dependencies
+        run: uv sync # runtime only — dev extras (ruff/mypy/…) are not needed here
+
+      - name: Recompute ratings (all leagues)
+        run: uv run python -m ingest.ratings
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          BRAWLIQ_ENV: production
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          # Optional: with both set, a successful run purges the "ratings" cache tag.
+          # Unset => empty => skipped (never fails the job). No page reads this tag yet
+          # (Story 7.2/7.3) — purging it today is a safe no-op, same as run.py's existing
+          # "fights" tag (see the 7.1 story's Dev Notes).
+          REVALIDATE_URL: ${{ secrets.REVALIDATE_URL }}
+          REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
