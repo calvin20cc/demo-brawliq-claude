@@ -85,6 +85,8 @@ class _Query:
         self._payload: Any = None
         self._on_conflict: str | None = None
         self._filters: dict[str, Any] = {}
+        self._order_col: str | None = None
+        self._range: tuple[int, int] | None = None
 
     def insert(self, data: dict[str, Any]) -> _Query:
         self._op = "insert"
@@ -109,6 +111,17 @@ class _Query:
 
     def eq(self, col: str, val: Any) -> _Query:
         self._filters[col] = val
+        return self
+
+    def order(self, col: str) -> _Query:
+        self._order_col = col
+        return self
+
+    def range(self, start: int, end: int) -> _Query:
+        """Mirror supabase-py's `.range(start, end)`: an inclusive position slice,
+        used by `ingest/db.py`'s pagination helper to page past PostgREST's
+        default row cap."""
+        self._range = (start, end)
         return self
 
     def _matches(self, row: dict[str, Any]) -> bool:
@@ -157,7 +170,13 @@ class _Query:
                 row.update(self._payload)
             self._db.calls.append(("update", self._table, self._payload, self._filters))
             return _Result(matched)
-        return _Result([r for r in rows if self._matches(r)])
+        matched = [r for r in rows if self._matches(r)]
+        if self._order_col is not None:
+            matched = sorted(matched, key=lambda r: r.get(self._order_col))
+        if self._range is not None:
+            start, end = self._range
+            matched = matched[start : end + 1]  # inclusive end, like supabase-py
+        return _Result(matched)
 
 
 class _RpcCall:

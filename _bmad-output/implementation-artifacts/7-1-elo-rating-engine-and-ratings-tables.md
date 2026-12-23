@@ -272,3 +272,20 @@ stays that way until 7.2/7.3 add a `cacheTag("ratings")` call site.
 **Toolchain note:** this machine had neither `uv` nor Python 3.12 installed; `brew install uv`
 was run once to get the real gate commands working (`uv venv --python 3.12`, `uv pip install
 -e ".[dev]"`) rather than hand-verifying the engine's arithmetic by eye.
+
+**Post-merge fix (same day, before Story 7.2 started):** an automated security review of the
+pushed commit caught a real data-integrity bug in `load_completed_fights()` — a plain
+`.select().eq(...).eq(...).execute()` silently truncates at PostgREST's (and Supabase's hosted
+default) 1000-row cap, and the real UFC league already has 9,038 completed fights, well past
+it. A full recompute that only sees the first ~1000 fights would have replaced every fighter's
+rating with one computed from a fraction of their real history, with no error raised. Fixed by
+adding a `_paginate()` helper to `ingest/db.py` that pages via `.range()` until a short page
+comes back, mirroring the identical, already-proven fix in
+`packages/ml-service/ml_service/training/build_dataset.py` (same monorepo, same underlying
+PostgREST limit) rather than inventing a second pattern for the same problem. Both the fights
+and events selects in `load_completed_fights()` now page, each with an explicit `.order("id")`
+so pages are stable. `FakeDB` gained `.order()`/`.range()` support
+(`packages/ingest/tests/conftest.py`), and a new regression test
+(`test_load_completed_fights_pages_past_the_default_row_cap`) shrinks the page size and asserts
+every row of a > 1-page fixture is still returned. Full gate re-run clean (118 Python tests, up
+from 117; ruff/black/mypy strict clean).

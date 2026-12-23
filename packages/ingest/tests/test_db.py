@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
+
+from ingest import db as db_module
 from ingest.db import IngestRepository
 from ingest.elo import FighterRatingResult, RatingHistoryRow
 from ingest.models import ParsedEvent, ParsedFighter, ParsedRound
@@ -182,6 +185,45 @@ def test_load_completed_fights_handles_a_missing_event_date() -> None:
     fights = repo.load_completed_fights("L")
     assert fights[0].event_date is None
     assert fights[0].bout_order is None
+
+
+def test_load_completed_fights_pages_past_the_default_row_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A plain `.select().execute()` silently truncates at PostgREST's default
+    1000-row cap; this would have made AC2's "full recompute" quietly rate only
+    a fraction of a large league (the real UFC league has 9,000+ completed
+    fights). Shrink the page size so a small fixture still exercises the
+    multi-page loop.
+    """
+    monkeypatch.setattr(db_module, "_PAGE_SIZE", 3)
+    repo, db = _repo()
+    n = 10  # more than 3x the shrunk page size, so at least one full page is hit
+    db.tables["events"] = [
+        {"id": f"e{i}", "league_id": "L", "event_date": "2026-01-01T00:00:00+00:00"}
+        for i in range(n)
+    ]
+    db.tables["fights"] = [
+        {
+            "id": f"f{i}",
+            "event_id": f"e{i}",
+            "fighter_a_id": "a",
+            "fighter_b_id": "b",
+            "winner_id": "a",
+            "method": "KO/TKO",
+            "bout_order": 1,
+            "status": "completed",
+            "league_id": "L",
+            "created_at": "2026-01-01T00:00:00+00:00",
+        }
+        for i in range(n)
+    ]
+
+    fights = repo.load_completed_fights("L")
+
+    assert len(fights) == n
+    assert {f.fight_id for f in fights} == {f"f{i}" for i in range(n)}
+    assert all(f.event_date is not None for f in fights)  # every event was found
 
 
 def test_replace_ratings_calls_the_rpc_and_fake_persists_rows() -> None:

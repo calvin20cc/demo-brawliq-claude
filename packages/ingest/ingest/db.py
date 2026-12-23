@@ -12,6 +12,7 @@ respects FKs: leagues → fighters → events → fights → rounds.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, cast
@@ -52,6 +53,37 @@ def _parse_dt(value: Any) -> datetime | None:
     if isinstance(value, datetime):
         return value
     return datetime.fromisoformat(cast(str, value))
+
+
+# PostgREST (and Supabase's hosted default) caps a response at 1000 rows unless the
+# caller explicitly pages past it — a plain `.select().execute()` on a table bigger
+# than that silently truncates rather than erroring. `ml-service/training/
+# build_dataset.py` hit this first and fixed it with the same `.range()`-paging
+# shape; mirrored here rather than inventing a second pattern for the same
+# problem in this monorepo.
+_PAGE_SIZE = 1000
+
+
+def _paginate(make_query: Callable[[], Any]) -> list[dict[str, Any]]:
+    """Exhaust a PostgREST query, paging past the default row cap.
+
+    ``make_query`` must build a *fresh* query (without ``.range()``) each call,
+    since supabase-py's builder is single-use; ``.order("id")`` is required by
+    every call site here so each page is a stable, non-overlapping slice even if
+    the table order isn't otherwise guaranteed.
+    """
+    rows: list[dict[str, Any]] = []
+    start = 0
+    while True:
+        page = cast(
+            list[dict[str, Any]],
+            make_query().range(start, start + _PAGE_SIZE - 1).execute().data or [],
+        )
+        rows.extend(page)
+        if len(page) < _PAGE_SIZE:
+            break
+        start += _PAGE_SIZE
+    return rows
 
 
 class IngestRepository:
@@ -314,31 +346,33 @@ class IngestRepository:
     def load_completed_fights(self, league_id: str) -> list[FightInput]:
         """Every `status='completed'` fight in a league, as the Elo engine needs it.
 
-        Two plain selects (fights, then their events) rather than a PostgREST
-        embedded join, so this stays testable against `FakeDB` without needing
-        join support there.
+        Two paginated selects (fights, then their events) rather than a single
+        PostgREST embedded join, so this stays testable against `FakeDB` without
+        needing join support there. Both are paged past PostgREST's default
+        1000-row cap via `_paginate` — AC2's "full recompute" must see every
+        completed fight, not a silently truncated first page of them (the UFC
+        league alone already has 9,000+ completed fights, well past that cap).
         """
-        fights_res = (
-            self._c.table("fights")
+        fight_rows = _paginate(
+            lambda: self._c.table("fights")
             .select(
                 "id, event_id, fighter_a_id, fighter_b_id, winner_id, method, "
                 "bout_order, created_at"
             )
             .eq("league_id", league_id)
             .eq("status", "completed")
-            .execute()
+            .order("id")
         )
-        fight_rows = cast(list[dict[str, Any]], fights_res.data or [])
 
         event_dates: dict[str, Any] = {}
         if fight_rows:
-            events_res = (
-                self._c.table("events")
+            event_rows = _paginate(
+                lambda: self._c.table("events")
                 .select("id, event_date")
                 .eq("league_id", league_id)
-                .execute()
+                .order("id")
             )
-            for row in cast(list[dict[str, Any]], events_res.data or []):
+            for row in event_rows:
                 event_dates[str(row["id"])] = row.get("event_date")
 
         return [
