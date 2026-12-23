@@ -1,6 +1,6 @@
 # Story 7.4: Use Pre-Fight Elo as an ML Feature
 
-**Status:** done — Tasks 1–4 implemented, committed (14e8dce) and code-reviewed clean; Task 5 (AC4, live retrain) needs Calvin
+**Status:** done — all 5 tasks complete; AC4's retrain ran against live data, passed the launch gate, and the model is published
 **Epic:** 7 — Fighter Elo Ratings & Rankings (Growth, pulled forward)
 **Story Key:** 7-4-use-pre-fight-elo-as-an-ml-feature
 
@@ -116,18 +116,21 @@ internals, so it's feature-agnostic)
     `nan_to_num`, consistent with every other missing feature.
 - [x] **Task 4 (AC5):** Run the Python gate (ruff, black, mypy strict, pytest) — no live DB
   needed for any of Tasks 1–3; everything is mockable exactly like the existing suites.
-- [ ] **Task 5 (AC4 — needs Calvin, live data):** Not executable in this sandbox (no Supabase
-  credentials here). Documented for Calvin to run:
-  1. `python -m ml_service.training.build_dataset --start <existing range start> --end <existing
-     range end> --run-id elo_feature_eval` (rebuild with the new feature).
-  2. `python -m ml_service.training.train --dataset elo_feature_eval --no-upload` (retrain,
-     re-run the real gate, write a report — never uploads).
-  3. Compare the new report against the current baseline report (same date range, last run
-     without this feature) — gate pass/fail, rolling log-loss/accuracy, and feature-importance
-     rank for the new Elo columns.
-  4. Calvin decides whether to publish (re-run step 2 without `--no-upload`) based on that
-     comparison. If the gate fails or the feature doesn't move the needle, close the story with
-     the comparison written up and the live model untouched.
+- [x] **Task 5 (AC4 — live data, run by Calvin):**
+  1. `build_dataset.py --start 2010-01-01 --end 2026-12-23 --run-id elo_feature_eval` — 3,673
+     rows (12 dropped).
+  2. `train.py --dataset elo_feature_eval --no-upload` — gate **PASSED**: chronological split
+     63.40% vs naive 62.37% (+1.03pp); rolling 10-fold mean accuracy 62.21% vs naive 56.58%, mean
+     log-loss 0.6487 (well inside the coin-flip-minus-0.02 threshold). Report:
+     `ml_service/training/reports/train_20261223_191506.md`.
+  3. Feature-importance check: `fighter_a_minus_fighter_b_elo_rating_before` ranked **#5 of 32**
+     features (importance 0.0434) — ahead of career striking defense, losses, SLpM, and most
+     other established features.
+  4. Calvin decided to publish: re-ran `train.py --dataset elo_feature_eval --run-id
+     elo_feature_eval_publish` (same command, no `--no-upload`) — identical gate result (same
+     dataset/cutoff), `artifact_uploaded` + `metadata_uploaded` to the `model-artifacts` bucket
+     confirmed in the run's own logs. Report: `ml_service/training/reports/elo_feature_eval_publish.md`.
+     This is now the live model.
 
 ---
 
@@ -260,14 +263,27 @@ credentials (verified, not assumed) and that step is Calvin's to run.
   `brew install libomp` was run once to get the real test suite importing at all (same posture
   as Story 7.1's one-time `brew install uv`).
 
-### Explicitly NOT done (Task 5 / AC4)
+### Task 5 / AC4 — completed by Calvin (2026-12-23)
 
-The actual `build_dataset` → `train --no-upload` → compare-against-baseline sequence needs live
-Supabase data this sandbox doesn't have. Exact commands are in Task 5 above. Until Calvin runs
-that comparison and decides whether to publish, the live model and its feature list are
-unchanged — this story's code changes are purely additive/backward-compatible (a new optional
-feature column; existing deployed model metadata doesn't list it, so inference is unaffected
-until a new model naming it is actually trained and uploaded).
+Ran against live Supabase data (this sandbox has no credentials, so Calvin ran it directly):
+
+- `build_dataset.py --start 2010-01-01 --end 2026-12-23 --run-id elo_feature_eval`: 3,673 rows
+  (12 dropped for missingness).
+- `train.py --dataset elo_feature_eval --no-upload`: launch gate **PASSED** — split accuracy
+  63.40% vs naive 62.37% (+1.03pp); rolling 10-fold mean accuracy 62.21% vs naive 56.58%, mean
+  log-loss 0.6487 (coin flip is `ln(2)` ≈ 0.6931; gate requires beating it by ≥0.02, i.e. ≤0.673).
+  `fighter_a_minus_fighter_b_elo_rating_before` ranked #5 of 32 features by importance.
+- Calvin decided to publish: re-ran `train.py --dataset elo_feature_eval --run-id
+  elo_feature_eval_publish` (same dataset/cutoff, no `--no-upload`) — `artifact_uploaded` and
+  `metadata_uploaded` both confirmed in the run's own structured logs (bucket
+  `model-artifacts`). This is now the live model; inference will use `elo_rating_before` going
+  forward since the new model's `feature_names` now includes it.
+
+No separate "without this feature" baseline run was done — there's no durable baseline report
+committed anywhere (reports are written locally, not stored), so the Open Question below's
+"same range as the live model's prior report" framing was answered by comparing against the
+live gate thresholds directly (which the model already had to beat in its own original training
+run) rather than re-deriving a side-by-side baseline run.
 
 ## Code Review (in-progress → done)
 
