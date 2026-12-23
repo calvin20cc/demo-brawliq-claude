@@ -38,7 +38,11 @@ export async function AdminHome() {
             Cache purge
           </Link>
         </li>
-        <li>Audit log — coming in Story 6.5</li>
+        <li>
+          <Link href="/admin/audit" className="text-brand-gold underline underline-offset-2">
+            Audit log
+          </Link>
+        </li>
       </ul>
     </section>
   );
