@@ -1,6 +1,6 @@
 # Story 7.4: Use Pre-Fight Elo as an ML Feature
 
-**Status:** in-progress — Tasks 1–4 done; Task 5 (AC4, live retrain) needs Calvin
+**Status:** done — Tasks 1–4 implemented, committed (14e8dce) and code-reviewed clean; Task 5 (AC4, live retrain) needs Calvin
 **Epic:** 7 — Fighter Elo Ratings & Rankings (Growth, pulled forward)
 **Story Key:** 7-4-use-pre-fight-elo-as-an-ml-feature
 
@@ -268,3 +268,25 @@ that comparison and decides whether to publish, the live model and its feature l
 unchanged — this story's code changes are purely additive/backward-compatible (a new optional
 feature column; existing deployed model metadata doesn't list it, so inference is unaffected
 until a new model naming it is actually trained and uploaded).
+
+## Code Review (in-progress → done)
+
+Medium-effort review of the committed Tasks 1–4 diff (`14e8dce`), run at Calvin's request before
+marking this story done (same posture Story 7.1 used). No important/blocking bugs — 3 nits, all
+left as-is:
+
+1. `predict()` now always makes two extra `fighter_ratings` round trips per inference call, even
+   before any deployed model actually lists `elo_rating_before` in its `feature_names`. Accepted
+   as a known, documented tradeoff rather than gated on `feature_names` — the extra DB cost is
+   small and the alternative (threading `feature_names` into `_fetch_current_elo_rating`'s call
+   site) adds coupling for a cost that disappears once Task 5 ships a model that uses the feature.
+2. `_fetch_current_elo_rating` looks up `fighter_ratings` by `fighter_id` only, no league scoping
+   — a pre-existing assumption already baked into `fighter_ratings`' schema (Story 7.1) and the
+   TS-side `getPreFightRatings` (Story 7.3), not introduced by this diff.
+3. `_elo_rating_before_lookup` loads all of `fighter_rating_history` into memory unscoped by
+   `--start`/`--end`, the same pre-existing shape as the fights/rounds loads it sits beside in
+   `build_dataset.py`.
+
+Gate re-confirmed clean (163/163 Python tests, ruff/black/mypy --strict on touched files). Task 5
+(AC4) remains Calvin's explicit follow-up — not treated as blocking "done" for Tasks 1–4's own
+code, per Calvin's decision when asked.
