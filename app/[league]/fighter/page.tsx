@@ -6,6 +6,7 @@ import Link from "next/link";
 import { getFighterDirectoryPage } from "@/app/lib/db/queries/fighters-directory";
 import { FighterCard } from "@/app/components/composite/FighterCard";
 import { FilterChips, FilterChipsSkeleton } from "@/app/components/composite/FilterChips";
+import { buttonClasses } from "@/app/components/atomic/Button";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -84,7 +85,15 @@ export default async function FighterDirectoryPage({
 
   return (
     <main className="bg-bg mx-auto max-w-7xl px-4 py-8">
-      <h1 className="font-display text-h1 text-text mb-6">{league.toUpperCase()} Fighters</h1>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <h1 className="font-display text-h1 text-text">{league.toUpperCase()} Fighters</h1>
+        {/* Only entry point to /[league]/rankings in the UI — the page itself has no
+            other nav link (Story 7.2 AC5 only covered Explore-tab active-highlighting,
+            not discoverability). */}
+        <Link href={`/${league}/rankings`} className={buttonClasses("secondary")}>
+          View Rankings
+        </Link>
+      </div>
 
       {/* FilterChips needs useSearchParams so must be inside Suspense */}
       <Suspense fallback={<FilterChipsSkeleton />}>
