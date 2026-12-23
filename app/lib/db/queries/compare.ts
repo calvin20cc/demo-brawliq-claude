@@ -203,19 +203,21 @@ export async function getComparisonPageData(
     getSituationalStats(fB.id),
   ]);
 
-  // 4. Records — mirrors getFighterPageData logic exactly
+  // 4. Records — mirrors getFighterPageData logic exactly. Draw = winnerId null AND method
+  //    starts with "Decision - " (the only real shape a draw takes in this data; see
+  //    queries/rankings.ts's same check).
   const recordA = {
     wins: completedFightsA.filter((f) => f.winnerId === fA.id).length,
     losses: completedFightsA.filter((f) => f.winnerId !== null && f.winnerId !== fA.id).length,
     draws: completedFightsA.filter(
-      (f) => f.winnerId === null && (f.method?.toLowerCase().includes("draw") ?? false)
+      (f) => f.winnerId === null && (f.method?.startsWith("Decision - ") ?? false)
     ).length,
   };
   const recordB = {
     wins: completedFightsB.filter((f) => f.winnerId === fB.id).length,
     losses: completedFightsB.filter((f) => f.winnerId !== null && f.winnerId !== fB.id).length,
     draws: completedFightsB.filter(
-      (f) => f.winnerId === null && (f.method?.toLowerCase().includes("draw") ?? false)
+      (f) => f.winnerId === null && (f.method?.startsWith("Decision - ") ?? false)
     ).length,
   };
 

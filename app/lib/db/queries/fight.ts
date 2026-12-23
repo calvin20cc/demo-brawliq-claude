@@ -264,8 +264,10 @@ export async function getFightPageData(
     return {
       wins: relevant.filter((f) => f.winnerId === fid).length,
       losses: relevant.filter((f) => f.winnerId !== null && f.winnerId !== fid).length,
+      // Draw = winnerId null AND method starts with "Decision - " (the only real shape a draw
+      // takes in this data; see queries/rankings.ts's same check).
       draws: relevant.filter(
-        (f) => f.winnerId === null && (f.method?.toLowerCase().includes("draw") ?? false)
+        (f) => f.winnerId === null && (f.method?.startsWith("Decision - ") ?? false)
       ).length,
     };
   }

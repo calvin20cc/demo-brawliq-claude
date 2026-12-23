@@ -164,8 +164,10 @@ export async function getRankingsPage(
   // 2. Record (W-L-D) for just this page's fighters — never the whole roster, and never N+1.
   //    One batch select (inArray, same precedent as fight.ts/events.ts's batch-resolve queries),
   //    counted in JS. Uses the draw definition from Story 7.1's elo.py (winner_id IS NULL AND
-  //    method LIKE 'Decision - %') — queries/fighters.ts's getFighterPageData uses the same
-  //    predicate now (fixed post-7.3 code review; it previously used an always-false
+  //    method LIKE 'Decision - %') — every other draw-counting call site in this codebase
+  //    (queries/fighters.ts, queries/fight.ts, queries/compare.ts,
+  //    components/templates/FightPageTemplate.tsx) uses the same predicate now (fixed post-7.3
+  //    code review; they previously used an always-false
   //    `method.toLowerCase().includes("draw")` check).
   const fighterIds = pageRows.map((r) => r.fighter_id);
   const recordByFighter = new Map<string, RankedFighterRecord>(

@@ -60,7 +60,9 @@ function FightHero({ data }: { data: FightPageData }) {
   let resultLine: string | null = null;
   if (fight.status === "completed") {
     if (!fight.winnerId) {
-      resultLine = fight.method?.toLowerCase().includes("draw") ? "Draw" : "No Contest";
+      // Draw = method starts with "Decision - " (the only real shape a draw takes in this data;
+      // see queries/rankings.ts's same check); anything else with no winner is a no-contest.
+      resultLine = fight.method?.startsWith("Decision - ") ? "Draw" : "No Contest";
     } else {
       const winnerName =
         fight.winnerId === fight.fighterAId ? fighterA.fighter.fullName : fighterB.fighter.fullName;

@@ -136,7 +136,7 @@ const COMPLETED_FIGHTS_A = [
 const COMPLETED_FIGHTS_B = [
   { winnerId: "fighter-b-uuid", method: "Decision" },
   { winnerId: "fighter-b-uuid", method: "KO" },
-  { winnerId: null, method: "Draw" },
+  { winnerId: null, method: "Decision - Majority" },
 ];
 
 function pushHappyPath() {

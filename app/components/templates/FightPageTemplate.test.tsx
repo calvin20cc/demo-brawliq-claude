@@ -95,7 +95,7 @@ const FIGHT_DRAW = {
   ...FIGHT_SCHEDULED,
   status: "completed" as const,
   winnerId: null,
-  method: "Draw",
+  method: "Decision - Majority",
   endRound: 3,
 };
 const FIGHT_NC = {
