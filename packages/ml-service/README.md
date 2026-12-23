@@ -26,4 +26,7 @@ uv run mypy ml_service
 Exceptions captured via `sentry_sdk.capture_exception` (API startup/request handling, training,
 dataset building) are sent to **Sentry**, tagged `service: ml-service`. Routing those Sentry events
 to the `#brawliq-alerts` Slack channel (and rate-limiting them) is Sentry-dashboard configuration,
-not service code — see [`docs/alerting.md`](../../docs/alerting.md) for what's actually configured.
+not service code — see [`docs/alerting.md`](../../docs/alerting.md) for what's actually configured,
+and [`docs/runbook/ml-outage.md`](../../docs/runbook/ml-outage.md) for what to do when predictions
+stop showing up (including a real gap: `predict_upcoming.py`'s own top-level failure is **not**
+currently sent to Sentry — see that runbook).

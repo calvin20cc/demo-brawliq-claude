@@ -48,9 +48,25 @@ problems with no data to guide the call. Revisit only if real alerts turn out po
 
 ## Runbook link
 
-The epic's AC asks for the Sentry issue text to link to recovery steps. `docs/runbook/ingest-failure.md`
-doesn't exist yet — that's Story 6.6's deliverable. Until then, point any "learn more" link at this
-doc; 6.6 can repoint it at the specific runbook once it exists, without touching code.
+The epic's AC asks for the Sentry issue text to link to recovery steps. As of Story 6.6, the real
+runbook files exist — point each alert rule's Slack-visible link (or Sentry's own "Resource Links")
+at:
+
+- **`service: ingest`** events → `docs/runbook/ingest-failure.md`
+- **`service: web`** events tagged `ml_prediction_unavailable`, and **`service: ml-service`**
+  events generally → `docs/runbook/ml-outage.md`
+
+(Assuming this repository is public: `https://github.com/calvin20cc/demo-brawliq-claude/blob/main/docs/runbook/<file>.md`.)
+
+This is a Sentry-dashboard edit — the alert rule(s) already exist (above); updating where they link
+is not a code change, the same posture as creating them was. **Not done by Story 6.6's code** —
+Calvin still has to make this edit and confirm it, the same way Task 3 of Story 6.4 was never
+"done" by code alone.
+
+There is no Sentry alert to repoint for a cache stampede or an auth incident
+(`docs/runbook/cache-stampede.md`, `docs/runbook/auth-incident.md`) — neither has a Sentry capture
+point today, so there is nothing here to link from. Both runbooks say so themselves rather than
+pretending otherwise.
 
 ## Deliberately out of scope
 

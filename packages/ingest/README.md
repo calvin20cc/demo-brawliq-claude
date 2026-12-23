@@ -108,7 +108,9 @@ exception is sent to **Sentry**, tagged `service: ingest` and with the run's
 `request_id` and `source`. Routing those Sentry events to the `#brawliq-alerts`
 Slack channel (and rate-limiting them) is Sentry-dashboard configuration, not
 worker code — see [`docs/alerting.md`](../../docs/alerting.md) for what's
-actually configured.
+actually configured, and
+[`docs/runbook/ingest-failure.md`](../../docs/runbook/ingest-failure.md) for
+what to do when one fires.
 
 ### Latest successful run (admin dashboard, Story 6.2)
 

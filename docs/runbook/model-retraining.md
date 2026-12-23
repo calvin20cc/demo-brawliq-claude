@@ -1,5 +1,8 @@
 # Model Retraining Runbook
 
+See `docs/runbook/ml-outage.md` if predictions have stopped showing up — that's an incident
+runbook; this one is for the retraining cadence itself.
+
 ## Overview
 
 The BrawlIQ prediction model (XGBoost) is retrained periodically and optionally

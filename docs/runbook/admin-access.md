@@ -84,4 +84,6 @@ a link to `/admin` anywhere in the public UI.
 - `docs/admin-cache.md` — the `/admin/cache` purge page (Story 6.3).
 - `docs/alerting.md` — Sentry → Slack alerting configuration (Story 6.4).
 - `docs/admin-audit.md` — the `/admin/audit` log viewer and CSV export (Story 6.5).
+- `docs/runbook/ingest-failure.md`, `ml-outage.md`, `cache-stampede.md`, `auth-incident.md` —
+  operational incident runbooks (Story 6.6).
 - Migration: `supabase/migrations/0014_admin_role_audit.sql` (hand-authored; do **not** run `db:generate`).

@@ -1,7 +1,8 @@
 # Running the ML predictions
 
 Predictions are produced from a model published to the private `model-artifacts` Supabase bucket
-(see `docs/runbook/model-retraining.md`). There are two ways to run them.
+(see `docs/runbook/model-retraining.md`). There are two ways to run them. If predictions have
+stopped showing up, see `docs/runbook/ml-outage.md` first.
 
 ## Recommended: scheduled GitHub Action (free, no server)
 
