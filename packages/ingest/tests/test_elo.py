@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from ingest.elo import (
+    DECAY_FLOOR_FRACTION,
+    DECAY_GRACE_MONTHS,
+    DECAY_MONTHLY_RATE,
     DEFAULT_K,
+    DIVISION_MOVE_DAMPING,
     FINISH_MULTIPLIER,
     INITIAL_RATING,
+    FighterRatingResult,
     FightInput,
-    compute_ratings,
+    RatingHistoryRow,
     expected_score,
 )
+from ingest.elo import compute_ratings as _real_compute_ratings
 
 
 def _dt(day: int, *, month: int = 1, year: int = 2026) -> datetime:
@@ -22,6 +28,24 @@ def _dt(day: int, *, month: int = 1, year: int = 2026) -> datetime:
 
 # Module-level singleton default (not a function call in the signature, per ruff B008).
 _DEFAULT_DATE = _dt(1)
+
+
+def compute_ratings(
+    fights: list[FightInput], *, as_of: datetime | None = None
+) -> tuple[list[RatingHistoryRow], list[FighterRatingResult]]:
+    """Thin wrapper pinning `as_of` to `_DEFAULT_DATE` by default.
+
+    Nearly every test in this file fights are dated at/near `_DEFAULT_DATE` and
+    asserts exact, decay-free rating math (Story 7.1 era) — without a fixed
+    `as_of`, `compute_ratings()`'s real default (`datetime.now(UTC)`) would make
+    those assertions silently time-dependent, passing today and failing once
+    real wall-clock time crosses Story 7.5's 12-month decay grace period
+    relative to these fixtures' dates. Tests that actually exercise decay pass
+    `as_of` explicitly, overriding this default.
+    """
+    return _real_compute_ratings(
+        fights, as_of=as_of if as_of is not None else _DEFAULT_DATE
+    )
 
 
 def _fight(
@@ -283,3 +307,166 @@ def test_engine_has_no_cancelled_or_scheduled_branch_to_test() -> None:
     fights = [_fight("f1", "a", "b", winner="a", method="KO/TKO")]
     history, _ = compute_ratings(fights)
     assert len(history) == 2
+
+
+# ── per-weight-class segmentation (Story 7.5, Decision 1) ───────────────────────
+
+
+def test_a_fighter_gets_one_rating_per_weight_class_they_compete_in() -> None:
+    fights = [
+        _fight("f1", "a", "x", winner="a", method="KO/TKO", weight_class="Lightweight"),
+        _fight(
+            "f2",
+            "a",
+            "y",
+            winner="a",
+            method="KO/TKO",
+            weight_class="Welterweight",
+            bout_order=2,
+        ),
+    ]
+    _, ratings = compute_ratings(fights)
+    a_rows = [r for r in ratings if r.fighter_id == "a"]
+    assert {r.weight_class for r in a_rows} == {"Lightweight", "Welterweight"}
+    assert len(a_rows) == 2
+
+
+def test_a_cross_division_fight_does_not_touch_the_fighters_other_pools() -> None:
+    fights = [
+        _fight("f1", "a", "x", winner="a", method="KO/TKO", weight_class="Lightweight"),
+        _fight(
+            "f2",
+            "a",
+            "y",
+            winner="b",
+            method="KO/TKO",
+            weight_class="Welterweight",
+            bout_order=2,
+        ),
+    ]
+    only_lw, _ = compute_ratings(fights[:1])
+    both, _ = compute_ratings(fights)
+    lw_rating_alone = next(r.rating_after for r in only_lw if r.fighter_id == "a")
+    lw_rating_after_both = next(
+        h.rating_after
+        for h in both
+        if h.fighter_id == "a" and h.weight_class == "Lightweight"
+    )
+    # a's Lightweight result is identical whether or not a later Welterweight fight
+    # happened at all — the Welterweight loss never touches the Lightweight pool.
+    assert lw_rating_alone == lw_rating_after_both
+
+
+def test_first_fight_in_a_new_division_seeds_from_a_damped_prior_pool() -> None:
+    warmup = [
+        _fight("w1", "a", "x1", winner="a", method="KO/TKO", bout_order=1),
+        _fight("w2", "a", "x2", winner="a", method="KO/TKO", bout_order=2),
+    ]
+    _, warm_ratings = compute_ratings(warmup)
+    lw_rating = next(r.rating for r in warm_ratings if r.fighter_id == "a")
+    assert lw_rating > INITIAL_RATING  # sanity: warmup actually built up a rating
+
+    history, _ = compute_ratings(
+        warmup
+        + [
+            _fight(
+                "f3",
+                "a",
+                "z",
+                winner="a",
+                method="KO/TKO",
+                weight_class="Welterweight",
+                bout_order=3,
+            )
+        ]
+    )
+    entering_rating = next(
+        h.rating_before for h in history if h.fight_id == "f3" and h.fighter_id == "a"
+    )
+    expected = INITIAL_RATING + DIVISION_MOVE_DAMPING * (lw_rating - INITIAL_RATING)
+    assert entering_rating == pytest.approx(expected)
+
+
+def test_a_fighters_very_first_fight_ever_seeds_at_initial_rating_not_damped() -> None:
+    # No prior pool to damp from, regardless of which division it's in.
+    fights = [
+        _fight(
+            "f1", "a", "b", winner="a", method="KO/TKO", weight_class="Featherweight"
+        )
+    ]
+    history, _ = compute_ratings(fights)
+    a_row = next(h for h in history if h.fighter_id == "a")
+    assert a_row.rating_before == INITIAL_RATING
+
+
+# ── recency decay (Story 7.5, Decision 3) ────────────────────────────────────────
+
+_DAYS_PER_MONTH = 30.4375  # same average-month approximation the engine itself uses
+
+
+def _months_later(start: datetime, months: float) -> datetime:
+    return start + timedelta(days=months * _DAYS_PER_MONTH)
+
+
+def test_rating_is_unchanged_within_the_grace_period() -> None:
+    fights = [_fight("f1", "a", "b", winner="a", method="KO/TKO", event_date=_dt(1))]
+    as_of = _months_later(_dt(1), DECAY_GRACE_MONTHS - 1)  # one month inside grace
+    _, ratings = _real_compute_ratings(fights, as_of=as_of)
+    _, raw = compute_ratings(fights)
+    a_decayed = next(r.rating for r in ratings if r.fighter_id == "a")
+    a_raw = next(r.rating for r in raw if r.fighter_id == "a")
+    assert a_decayed == pytest.approx(a_raw)
+
+
+def test_rating_decays_toward_1500_after_the_grace_period() -> None:
+    fights = [_fight("f1", "a", "b", winner="a", method="KO/TKO", event_date=_dt(1))]
+    _, raw = compute_ratings(fights)
+    a_raw = next(r.rating for r in raw if r.fighter_id == "a")
+
+    months_over_grace = 6.0  # well past grace, short of the floor
+    as_of = _months_later(_dt(1), DECAY_GRACE_MONTHS + months_over_grace)
+    _, decayed = _real_compute_ratings(fights, as_of=as_of)
+    a_decayed = next(r.rating for r in decayed if r.fighter_id == "a")
+
+    expected_fraction = 1.0 - DECAY_MONTHLY_RATE * months_over_grace
+    expected = INITIAL_RATING + expected_fraction * (a_raw - INITIAL_RATING)
+    assert a_raw > INITIAL_RATING  # sanity
+    assert INITIAL_RATING < a_decayed < a_raw
+    assert a_decayed == pytest.approx(expected, rel=1e-6)
+
+
+def test_decay_floors_rather_than_collapsing_fully_to_initial_rating() -> None:
+    fights = [_fight("f1", "a", "b", winner="a", method="KO/TKO", event_date=_dt(1))]
+    _, raw = compute_ratings(fights)
+    a_raw = next(r.rating for r in raw if r.fighter_id == "a")
+
+    far_future = datetime(2100, 1, 1, tzinfo=UTC)  # decades of inactivity
+    _, decayed = _real_compute_ratings(fights, as_of=far_future)
+    a_decayed = next(r.rating for r in decayed if r.fighter_id == "a")
+
+    expected_floor = INITIAL_RATING + DECAY_FLOOR_FRACTION * (a_raw - INITIAL_RATING)
+    assert a_decayed == pytest.approx(expected_floor)
+
+
+def test_a_comeback_fight_after_a_long_layoff_enters_at_the_decayed_rating() -> None:
+    warmup = [_fight("w1", "a", "x", winner="a", method="KO/TKO", event_date=_dt(1))]
+    _, warm_ratings = compute_ratings(warmup)
+    a_raw = next(r.rating for r in warm_ratings if r.fighter_id == "a")
+
+    comeback_date = datetime(2030, 1, 1, tzinfo=UTC)  # years later, same pool
+    comeback = warmup + [
+        _fight(
+            "f2",
+            "a",
+            "y",
+            winner="a",
+            method="KO/TKO",
+            event_date=comeback_date,
+            bout_order=2,
+        )
+    ]
+    history, _ = _real_compute_ratings(comeback, as_of=comeback_date)
+    entering_rating = next(
+        h.rating_before for h in history if h.fight_id == "f2" and h.fighter_id == "a"
+    )
+    assert INITIAL_RATING < entering_rating < a_raw

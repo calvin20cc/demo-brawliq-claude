@@ -1,4 +1,4 @@
-"""Pure Elo rating engine (Story 7.1, AC1/AC2).
+"""Pure Elo rating engine (Story 7.1 AC1/AC2; per-division + decay, Story 7.5).
 
 No DB, no I/O: takes every completed fight for a league and returns the full
 history of rating changes plus each fighter's final rating. Callers (`ratings.py`)
@@ -17,7 +17,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-# Every fighter starts here before their first rated fight.
+# Every fighter starts here before their first rated fight, and is what a pool's
+# rating decays toward during a long layoff.
 INITIAL_RATING = 1500.0
 
 # Standard Elo K-factor. Larger K means a single fight moves a rating more;
@@ -33,16 +34,34 @@ DEFAULT_K = 32.0
 # justify a larger multiplier than "finishes count somewhat more."
 FINISH_MULTIPLIER = 1.2
 
+# Story 7.5, Decision 2: when a fighter's first fight in a (fighter, weight_class)
+# pool isn't their first fight ever, the pool is seeded from this fraction of their
+# most recently active OTHER pool's rating (damped toward INITIAL_RATING), rather
+# than a fresh 1500 start (0.0) or full carry-over (1.0). Chosen via Task 1's
+# backtest against real division-change fighters (Volkanovski, Makhachev, GSP) — see
+# the 7.5 story's "Task 1 — Backtest Results."
+DIVISION_MOVE_DAMPING = 0.5
+
+# Story 7.5, Decision 3: a (fighter, weight_class) pool's rating is undisturbed for
+# this many months of inactivity in that pool, then drifts DECAY_MONTHLY_RATE of its
+# remaining distance from INITIAL_RATING back toward it per additional month,
+# floored so it never retains less than DECAY_FLOOR_FRACTION of that distance (a
+# long-idle former champion doesn't collapse to a replacement-level 1500). Chosen via
+# Task 1's backtest against real long-layoff fighters (Georges St-Pierre, Khabib
+# Nurmagomedov, Josh Barnett) — see the 7.5 story's "Task 1 — Backtest Results."
+DECAY_GRACE_MONTHS = 12.0
+DECAY_MONTHLY_RATE = 0.02
+DECAY_FLOOR_FRACTION = 0.5
+
 
 @dataclass(frozen=True)
 class FightInput:
     """One completed fight, as the engine needs to see it.
 
     `event_date`/`created_at` drive AC1's ordering rule; `method` drives the
-    finish/decision/draw/no-result classification below. `weight_class` is carried
-    through (Story 7.5, Task 2) for the ratings tables' new column — not yet used by
-    `compute_ratings()`'s math, which still computes one global rating per fighter
-    until Task 3 adds per-division segmentation.
+    finish/decision/draw/no-result classification below. `weight_class` (Story 7.5)
+    names the one `(fighter, weight_class)` pool this fight updates for each fighter
+    — a fight never touches either fighter's other pools.
     """
 
     fight_id: str
@@ -58,10 +77,11 @@ class FightInput:
 
 @dataclass(frozen=True)
 class RatingHistoryRow:
-    """One row of `fighter_rating_history` (AC3): one fighter's delta on one fight.
-
-    `weight_class` is the fight's own division — a pure denormalization, not a
-    computed value, since one fight belongs to exactly one weight class.
+    """One row of `fighter_rating_history` (AC3): one fighter's delta on one fight,
+    within that fight's `(fighter, weight_class)` pool (Story 7.5). `rating_before`
+    is that pool's *effective* rating entering the fight — already seeded (a new
+    pool) or decayed (a stale one) as needed, per Decisions 2/3 — not a raw stored
+    value with the adjustment applied separately.
     """
 
     fight_id: str
@@ -75,12 +95,13 @@ class RatingHistoryRow:
 
 @dataclass(frozen=True)
 class FighterRatingResult:
-    """One fighter's final state after a full recompute: one `fighter_ratings` row.
-
-    `weight_class` is the division of the fighter's most recently rated fight (Story
-    7.5, Task 2) — an interim value until Task 3's segmentation makes this genuinely
-    per-division (at which point a fighter active in two divisions gets two separate
-    `FighterRatingResult`s, not one with a single "current" division).
+    """One `(fighter, weight_class)` pool's final state after a full recompute: one
+    `fighter_ratings` row (Story 7.5). A fighter active across multiple divisions
+    gets one `FighterRatingResult` per pool they've ever fought in, each
+    independently rated — e.g. Islam Makhachev gets both a Lightweight and a
+    Welterweight row. `rating` already has Decision 3's decay applied as of the
+    recompute's `as_of` time, so it's the number a ranking/profile page should
+    display as-is, with no further adjustment needed by the reader.
     """
 
     fighter_id: str
@@ -124,6 +145,34 @@ def method_multiplier(method: str | None) -> float:
     return FINISH_MULTIPLIER if _is_finish(method) else 1.0
 
 
+def _months_between(earlier: datetime, later: datetime) -> float:
+    """Average-month approximation (365.25/12 days) — fine for a grace-period/decay
+    curve; no calendar precision is needed here."""
+    return (later - earlier).total_seconds() / (3600 * 24 * 30.4375)
+
+
+def _retained_fraction(months_inactive: float) -> float:
+    """Decision 3's shape: 1.0 (untouched) through the grace period, then linear
+    decay of the fraction retained, floored at `DECAY_FLOOR_FRACTION`."""
+    if months_inactive <= DECAY_GRACE_MONTHS:
+        return 1.0
+    months_over_grace = months_inactive - DECAY_GRACE_MONTHS
+    return max(DECAY_FLOOR_FRACTION, 1.0 - DECAY_MONTHLY_RATE * months_over_grace)
+
+
+def _decay(rating: float, last_fought_at: datetime | None, at: datetime) -> float:
+    """`rating` drifted toward `INITIAL_RATING` per Decision 3, as of `at`.
+
+    `last_fought_at` is None only for a pool that has never been fought in yet
+    (nothing to decay — callers only reach that case via a fresh `INITIAL_RATING`,
+    which this returns unchanged either way).
+    """
+    if last_fought_at is None:
+        return rating
+    fraction = _retained_fraction(_months_between(last_fought_at, at))
+    return INITIAL_RATING + fraction * (rating - INITIAL_RATING)
+
+
 def _sort_key(fight: FightInput) -> tuple[datetime, int, datetime]:
     """AC1 ordering: `event_date`, then `bout_order`, then `created_at` — nulls last.
 
@@ -137,23 +186,56 @@ def _sort_key(fight: FightInput) -> tuple[datetime, int, datetime]:
 
 
 def compute_ratings(
-    fights: list[FightInput],
+    fights: list[FightInput], *, as_of: datetime | None = None
 ) -> tuple[list[RatingHistoryRow], list[FighterRatingResult]]:
-    """Full recompute (AC2): replay every fight in order from `INITIAL_RATING`.
+    """Full recompute (AC2): replay every fight in order from `INITIAL_RATING`,
+    segmented per `(fighter, weight_class)` pool (Story 7.5, Decision 1).
 
-    Deterministic and idempotent by construction — there is no persisted
-    intermediate state to drift, so running this twice on unchanged input
-    produces byte-identical output.
+    A fight updates exactly one pool per fighter — the one its own `weight_class`
+    names — never a fighter's other pools (this falls out of the design with no
+    special case: every fight has exactly one division). A pool's rating entering a
+    fight is:
+
+    - `INITIAL_RATING`, if the fighter has never fought in any pool before;
+    - a damped fraction (`DIVISION_MOVE_DAMPING`) of their most recently active
+      OTHER pool's (decayed) rating, if this is their first fight in THIS pool but
+      not their first ever (Decision 2);
+    - otherwise, that pool's own rating, decayed for any inactivity since it was
+      last touched (Decision 3) — so a long-dormant pool a fighter returns to after
+      a layoff is read as rusty, not frozen at its pre-layoff number.
+
+    `as_of` is "now" for the final decay pass (a pool's displayed rating reflects
+    inactivity up to the moment this recompute runs, even if the fighter never
+    fights in it again) — injectable for deterministic tests; defaults to the
+    actual current time in production.
+
+    Deterministic and idempotent by construction given a fixed `as_of` — there is
+    no persisted intermediate state to drift, so running this twice on unchanged
+    input (and `as_of`) produces byte-identical output.
     """
-    ratings: dict[str, float] = {}
-    rated_fights: dict[str, int] = {}
-    last_fought_at: dict[str, datetime] = {}
-    # Interim "current division" (Task 2) — the weight_class of the most recently
-    # replayed fight, same heuristic `rankings.ts` already uses for display. Tracked
-    # unconditionally (every fight updates it), unlike last_fought_at which only
-    # updates when event_date is known — a fight's division is always known.
-    last_division: dict[str, str] = {}
+    if as_of is None:
+        as_of = datetime.now(UTC)
+
+    ratings: dict[tuple[str, str], float] = {}
+    rated_fights: dict[tuple[str, str], int] = {}
+    last_fought_at: dict[tuple[str, str], datetime] = {}
+    # Each fighter's most recently fought pool overall, regardless of division —
+    # used to seed a brand-new pool via Decision 2's damped carry-over.
+    last_pool: dict[str, tuple[str, str]] = {}
     history: list[RatingHistoryRow] = []
+
+    def effective_rating(pool: tuple[str, str], at: datetime) -> float:
+        return _decay(ratings.get(pool, INITIAL_RATING), last_fought_at.get(pool), at)
+
+    def entering_rating(fighter_id: str, weight_class: str, at: datetime) -> float:
+        pool = (fighter_id, weight_class)
+        if pool in ratings:
+            return effective_rating(pool, at)
+        prior_pool = last_pool.get(fighter_id)
+        if prior_pool is None:
+            return INITIAL_RATING
+        prior_rating = effective_rating(prior_pool, at)
+        return INITIAL_RATING + DIVISION_MOVE_DAMPING * (prior_rating - INITIAL_RATING)
 
     for fight in sorted(fights, key=_sort_key):
         is_draw = fight.winner_id is None and _is_draw(fight.method)
@@ -163,8 +245,16 @@ def compute_ratings(
             # all of them without any method-specific "is this a no-contest" check.
             continue
 
-        rating_a = ratings.get(fight.fighter_a_id, INITIAL_RATING)
-        rating_b = ratings.get(fight.fighter_b_id, INITIAL_RATING)
+        weight_class = fight.weight_class
+        pool_a = (fight.fighter_a_id, weight_class)
+        pool_b = (fight.fighter_b_id, weight_class)
+        # Decay/seeding is relative to when the fight happened, not "now" — a fight
+        # with an unknown date (defensive only; none exist in live data today) falls
+        # back to `as_of` rather than under- or over-decaying arbitrarily.
+        fight_at = fight.event_date or as_of
+
+        rating_a = entering_rating(fight.fighter_a_id, weight_class, fight_at)
+        rating_b = entering_rating(fight.fighter_b_id, weight_class, fight_at)
         expected_a = expected_score(rating_a, rating_b)
         expected_b = 1.0 - expected_a
 
@@ -187,7 +277,7 @@ def compute_ratings(
                 rating_after=new_rating_a,
                 k_factor=DEFAULT_K,
                 rated_at=fight.event_date,
-                weight_class=fight.weight_class,
+                weight_class=weight_class,
             )
         )
         history.append(
@@ -198,28 +288,31 @@ def compute_ratings(
                 rating_after=new_rating_b,
                 k_factor=DEFAULT_K,
                 rated_at=fight.event_date,
-                weight_class=fight.weight_class,
+                weight_class=weight_class,
             )
         )
 
-        ratings[fight.fighter_a_id] = new_rating_a
-        ratings[fight.fighter_b_id] = new_rating_b
-        rated_fights[fight.fighter_a_id] = rated_fights.get(fight.fighter_a_id, 0) + 1
-        rated_fights[fight.fighter_b_id] = rated_fights.get(fight.fighter_b_id, 0) + 1
-        last_division[fight.fighter_a_id] = fight.weight_class
-        last_division[fight.fighter_b_id] = fight.weight_class
+        ratings[pool_a] = new_rating_a
+        ratings[pool_b] = new_rating_b
+        rated_fights[pool_a] = rated_fights.get(pool_a, 0) + 1
+        rated_fights[pool_b] = rated_fights.get(pool_b, 0) + 1
+        last_pool[fight.fighter_a_id] = pool_a
+        last_pool[fight.fighter_b_id] = pool_b
         if fight.event_date is not None:
-            last_fought_at[fight.fighter_a_id] = fight.event_date
-            last_fought_at[fight.fighter_b_id] = fight.event_date
+            last_fought_at[pool_a] = fight.event_date
+            last_fought_at[pool_b] = fight.event_date
 
-    final_ratings = [
-        FighterRatingResult(
-            fighter_id=fighter_id,
-            rating=rating,
-            rated_fights=rated_fights[fighter_id],
-            last_fought_at=last_fought_at.get(fighter_id),
-            weight_class=last_division[fighter_id],
+    final_ratings = []
+    for pool, rating in ratings.items():
+        fighter_id, weight_class = pool
+        pool_last_fought_at = last_fought_at.get(pool)
+        final_ratings.append(
+            FighterRatingResult(
+                fighter_id=fighter_id,
+                rating=_decay(rating, pool_last_fought_at, as_of),
+                rated_fights=rated_fights[pool],
+                last_fought_at=pool_last_fought_at,
+                weight_class=weight_class,
+            )
         )
-        for fighter_id, rating in ratings.items()
-    ]
     return history, final_ratings

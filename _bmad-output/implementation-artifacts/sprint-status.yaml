@@ -35,7 +35,22 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-06-03
-# last_updated: 2026-12-29  # story 7-5 Task 2 (schema migration) done, in-progress overall
+# last_updated: 2026-12-29  # story 7-5 Task 3 (engine changes) done, in-progress overall
+# 2026-12-29: story 7-5 Task 3 (engine changes) done. compute_ratings() (elo.py) now replays into
+#   a (fighter, weight_class) pool instead of one global rating per fighter. A fight updates only
+#   the one pool its own weight_class names for each fighter -- never a fighter's other pools
+#   (the cross-division rule, no special case needed). A pool's entering rating is INITIAL_RATING
+#   (no prior fight anywhere), a damped fraction of the fighter's most recently active OTHER pool
+#   (DIVISION_MOVE_DAMPING=0.5, first fight in this pool), or that pool's own rating decayed for
+#   inactivity (DECAY_GRACE_MONTHS=12, DECAY_MONTHLY_RATE=0.02, DECAY_FLOOR_FRACTION=0.5) -- the
+#   Task 1 backtest's recommended constants, now wired in as named constants. Decay applies both
+#   feeding into a comeback fight's entering rating and in a final snapshot relative to a new
+#   as_of parameter (defaults to real "now," injectable for tests). Added 8 new tests plus a
+#   test-local as_of-pinning wrapper so the 17 pre-existing Story 7.1 tests stay deterministic
+#   (they assert exact decay-free math and would otherwise silently start failing once real
+#   wall-clock time crossed 12 months past their fixture dates -- caught and fixed proactively).
+#   129 ingest tests pass total, ruff/mypy clean. Not yet exercised against real data: Task 2's
+#   migration still needs applying before a real ratings.py run would persist this output.
 # 2026-12-29: story 7-5 Task 2 (schema migration) done. New migration
 #   supabase/migrations/0017_fighter_ratings_weight_class.sql: weight_class (NOT NULL) added to
 #   fighter_rating_history (denormalized straight from fights.weight_class) and fighter_ratings

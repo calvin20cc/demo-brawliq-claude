@@ -265,10 +265,25 @@ at the floor).
    ruff/mypy clean on every file touched. **Still to run**: the migration itself, via whatever
    applies migrations against this Supabase project today (not run from here — no DB credentials
    available to this session).
-3. **Engine changes** (`packages/ingest/ingest/elo.py`): segment `compute_ratings()` by weight
-   class using the chosen damping fraction for division moves; apply the chosen decay formula to
-   stored ratings as a function of time since last fight. Define the rule for which pool(s) a
-   cross-division fight (catchweight, unification) updates.
+3. ~~**Engine changes**~~ **Done (2026-12-29)** — `compute_ratings()` now replays every fight into
+   a `(fighter, weight_class)` pool instead of one global number per fighter. A fight updates
+   exactly the one pool its own `weight_class` names, for each fighter — never a fighter's other
+   pools (this is the cross-division rule: it falls out of the design with no special case, since
+   every fight has exactly one division). A pool's rating entering a fight is `INITIAL_RATING` (no
+   prior fight anywhere), a damped fraction of the fighter's most recently active OTHER pool
+   (`DIVISION_MOVE_DAMPING = 0.5`, first fight in THIS pool), or that pool's own rating decayed for
+   inactivity since it was last touched (`DECAY_GRACE_MONTHS = 12`, `DECAY_MONTHLY_RATE = 0.02`,
+   `DECAY_FLOOR_FRACTION = 0.5`) — all three constants are the Task 1 backtest's recommendations,
+   now wired in as named module constants rather than magic numbers. Decay applies twice: feeding
+   into a comeback fight's entering rating (so a long-idle fighter returns "rusty," not frozen),
+   and in the final snapshot relative to a new `as_of` parameter (defaults to real "now," injectable
+   for deterministic tests) — so a currently-inactive division shows its decayed number even if the
+   fighter never fights again. Added 8 new tests (segmentation, damped seeding, decay within/past
+   grace, decay floor, comeback-fight entering rating, cross-division isolation) plus a
+   test-file-local `as_of`-pinning wrapper so the 17 pre-existing Story 7.1 tests stay deterministic
+   (they predate `as_of` and assert exact decay-free math — without pinning, they'd have started
+   silently failing once real wall-clock time crossed 12 months past their fixture dates). All 129
+   ingest tests pass; ruff/mypy clean.
 4. **Update readers**: `app/lib/db/queries/rankings.ts` (`getRankingsPage`,
    `getFighterRatingSummary`, `getPreFightRatings`), `packages/ml-service/ml_service/models/
    predictor.py` (`_fetch_current_elo_rating`, `resolve_matchup_weight_class`, `predict_matchup`),
@@ -307,4 +322,12 @@ at the floor).
   itself has not been applied** — no DB credentials available to this session; needs running
   against the Supabase project before Task 3's segmented recompute can write real per-division
   rows against the new key shape.
-- Tasks 3–10 not started.
+- **2026-12-29**: Task 3 (engine changes) done — see Tasks list above for the full writeup.
+  `compute_ratings()` segments by `(fighter, weight_class)`, applies damped-carry-over seeding and
+  recency decay using the Task 1 backtest's constants, and defines the cross-division rule (a fight
+  updates only its own declared division's pool). 8 new tests added; 129 ingest tests pass total;
+  ruff/mypy clean. **Not yet exercised against real data** — Task 2's migration still needs to be
+  applied before `ratings.py`'s next real run would persist segmented/decayed output; until then
+  this is validated by unit tests only (plus the informal backtest script from Task 1, which this
+  implementation matches).
+- Tasks 4–10 not started.
