@@ -126,6 +126,7 @@ def test_load_completed_fights_only_returns_completed_fights_in_the_league() -> 
             "fighter_b_id": "b",
             "winner_id": "a",
             "method": "KO/TKO",
+            "weight_class": "Lightweight",
             "bout_order": 1,
             "status": "completed",
             "league_id": "L",
@@ -138,6 +139,7 @@ def test_load_completed_fights_only_returns_completed_fights_in_the_league() -> 
             "fighter_b_id": "b",
             "winner_id": None,
             "method": None,
+            "weight_class": "Lightweight",
             "bout_order": 2,
             "status": "scheduled",  # not completed: excluded
             "league_id": "L",
@@ -150,6 +152,7 @@ def test_load_completed_fights_only_returns_completed_fights_in_the_league() -> 
             "fighter_b_id": "b",
             "winner_id": "a",
             "method": "KO/TKO",
+            "weight_class": "Lightweight",
             "bout_order": 3,
             "status": "completed",
             "league_id": "OTHER-LEAGUE",  # different league: excluded
@@ -176,6 +179,7 @@ def test_load_completed_fights_handles_a_missing_event_date() -> None:
             "fighter_b_id": "b",
             "winner_id": "a",
             "method": "KO/TKO",
+            "weight_class": "Lightweight",
             "bout_order": None,
             "status": "completed",
             "league_id": "L",
@@ -211,6 +215,7 @@ def test_load_completed_fights_pages_past_the_default_row_cap(
             "fighter_b_id": "b",
             "winner_id": "a",
             "method": "KO/TKO",
+            "weight_class": "Lightweight",
             "bout_order": 1,
             "status": "completed",
             "league_id": "L",
@@ -236,6 +241,7 @@ def test_replace_ratings_calls_the_rpc_and_fake_persists_rows() -> None:
             rating_after=1516.0,
             k_factor=32.0,
             rated_at=datetime(2026, 1, 1, tzinfo=UTC),
+            weight_class="Lightweight",
         ),
         RatingHistoryRow(
             fight_id="f1",
@@ -244,14 +250,23 @@ def test_replace_ratings_calls_the_rpc_and_fake_persists_rows() -> None:
             rating_after=1484.0,
             k_factor=32.0,
             rated_at=datetime(2026, 1, 1, tzinfo=UTC),
+            weight_class="Lightweight",
         ),
     ]
     ratings = [
         FighterRatingResult(
-            fighter_id="a", rating=1516.0, rated_fights=1, last_fought_at=None
+            fighter_id="a",
+            rating=1516.0,
+            rated_fights=1,
+            last_fought_at=None,
+            weight_class="Lightweight",
         ),
         FighterRatingResult(
-            fighter_id="b", rating=1484.0, rated_fights=1, last_fought_at=None
+            fighter_id="b",
+            rating=1484.0,
+            rated_fights=1,
+            last_fought_at=None,
+            weight_class="Lightweight",
         ),
     ]
 
@@ -271,7 +286,11 @@ def test_replace_ratings_replaces_rather_than_appends_on_rerun() -> None:
     repo, db = _repo()
     ratings_v1 = [
         FighterRatingResult(
-            fighter_id="a", rating=1516.0, rated_fights=1, last_fought_at=None
+            fighter_id="a",
+            rating=1516.0,
+            rated_fights=1,
+            last_fought_at=None,
+            weight_class="Lightweight",
         )
     ]
     repo.replace_ratings(

@@ -35,7 +35,19 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-06-03
-# last_updated: 2026-12-29  # story 7-5: Decision 4 reopened (champion signal back in scope)
+# last_updated: 2026-12-29  # story 7-5 Task 2 (schema migration) done, in-progress overall
+# 2026-12-29: story 7-5 Task 2 (schema migration) done. New migration
+#   supabase/migrations/0017_fighter_ratings_weight_class.sql: weight_class (NOT NULL) added to
+#   fighter_rating_history (denormalized straight from fights.weight_class) and fighter_ratings
+#   (unique key changed from (fighter_id) to (fighter_id, weight_class), backfilled via the same
+#   "most recent division" heuristic rankings.ts already uses as an interim value — Task 3's full
+#   recompute overwrites it cleanly, no second migration needed). replace_fighter_ratings RPC
+#   updated to read/write it on both inserts. Python: FightInput/RatingHistoryRow/
+#   FighterRatingResult (elo.py) gained a weight_class field; compute_ratings()'s actual rating
+#   math is untouched (still one global number) — Task 3 does the real segmentation. db.py's
+#   load_completed_fights/replace_ratings updated accordingly. All 121 ingest tests pass,
+#   ruff/mypy clean. Migration itself not yet applied (no DB credentials in this session) — needs
+#   running against Supabase before Task 3 lands.
 # 2026-12-29: story 7-5, Decision 4 reopened. After seeing Task 1's backtest finding (below),
 #   Calvin reopened the champion/title-holder signal rather than accepting the Brendan Allen
 #   complaint as unresolved. Sourcing: a manual/curated `(league, weight_class)` → champion table,
@@ -280,7 +292,7 @@ development_status:
   7-2-rankings-page-at-league-rankings: done
   7-3-show-elo-on-fighter-and-fight-pages: done
   7-4-use-pre-fight-elo-as-an-ml-feature: done
-  7-5-ranking-methodology-weight-class-and-recency: ready-for-dev
+  7-5-ranking-methodology-weight-class-and-recency: in-progress
   epic-7-retrospective: optional
 
   # ============================================================

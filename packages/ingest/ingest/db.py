@@ -357,7 +357,7 @@ class IngestRepository:
             lambda: self._c.table("fights")
             .select(
                 "id, event_id, fighter_a_id, fighter_b_id, winner_id, method, "
-                "bout_order, created_at"
+                "weight_class, bout_order, created_at"
             )
             .eq("league_id", league_id)
             .eq("status", "completed")
@@ -382,6 +382,7 @@ class IngestRepository:
                 fighter_b_id=str(row["fighter_b_id"]),
                 winner_id=(str(row["winner_id"]) if row.get("winner_id") else None),
                 method=cast(str | None, row.get("method")),
+                weight_class=str(row["weight_class"]),
                 event_date=_parse_dt(event_dates.get(str(row["event_id"]))),
                 bout_order=cast(int | None, row.get("bout_order")),
                 created_at=cast(datetime, _parse_dt(row["created_at"])),
@@ -409,6 +410,7 @@ class IngestRepository:
                 "rating_after": h.rating_after,
                 "k_factor": h.k_factor,
                 "rated_at": h.rated_at.isoformat() if h.rated_at else None,
+                "weight_class": h.weight_class,
             }
             for h in history
         ]
@@ -420,6 +422,7 @@ class IngestRepository:
                 "last_fought_at": (
                     r.last_fought_at.isoformat() if r.last_fought_at else None
                 ),
+                "weight_class": r.weight_class,
             }
             for r in ratings
         ]

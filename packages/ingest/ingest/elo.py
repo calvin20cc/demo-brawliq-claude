@@ -39,7 +39,10 @@ class FightInput:
     """One completed fight, as the engine needs to see it.
 
     `event_date`/`created_at` drive AC1's ordering rule; `method` drives the
-    finish/decision/draw/no-result classification below.
+    finish/decision/draw/no-result classification below. `weight_class` is carried
+    through (Story 7.5, Task 2) for the ratings tables' new column — not yet used by
+    `compute_ratings()`'s math, which still computes one global rating per fighter
+    until Task 3 adds per-division segmentation.
     """
 
     fight_id: str
@@ -47,6 +50,7 @@ class FightInput:
     fighter_b_id: str
     winner_id: str | None
     method: str | None
+    weight_class: str
     event_date: datetime | None
     bout_order: int | None
     created_at: datetime
@@ -54,7 +58,11 @@ class FightInput:
 
 @dataclass(frozen=True)
 class RatingHistoryRow:
-    """One row of `fighter_rating_history` (AC3): one fighter's delta on one fight."""
+    """One row of `fighter_rating_history` (AC3): one fighter's delta on one fight.
+
+    `weight_class` is the fight's own division — a pure denormalization, not a
+    computed value, since one fight belongs to exactly one weight class.
+    """
 
     fight_id: str
     fighter_id: str
@@ -62,16 +70,24 @@ class RatingHistoryRow:
     rating_after: float
     k_factor: float
     rated_at: datetime | None
+    weight_class: str
 
 
 @dataclass(frozen=True)
 class FighterRatingResult:
-    """One fighter's final state after a full recompute: one `fighter_ratings` row."""
+    """One fighter's final state after a full recompute: one `fighter_ratings` row.
+
+    `weight_class` is the division of the fighter's most recently rated fight (Story
+    7.5, Task 2) — an interim value until Task 3's segmentation makes this genuinely
+    per-division (at which point a fighter active in two divisions gets two separate
+    `FighterRatingResult`s, not one with a single "current" division).
+    """
 
     fighter_id: str
     rating: float
     rated_fights: int
     last_fought_at: datetime | None
+    weight_class: str
 
 
 def expected_score(rating_a: float, rating_b: float) -> float:
@@ -132,6 +148,11 @@ def compute_ratings(
     ratings: dict[str, float] = {}
     rated_fights: dict[str, int] = {}
     last_fought_at: dict[str, datetime] = {}
+    # Interim "current division" (Task 2) — the weight_class of the most recently
+    # replayed fight, same heuristic `rankings.ts` already uses for display. Tracked
+    # unconditionally (every fight updates it), unlike last_fought_at which only
+    # updates when event_date is known — a fight's division is always known.
+    last_division: dict[str, str] = {}
     history: list[RatingHistoryRow] = []
 
     for fight in sorted(fights, key=_sort_key):
@@ -166,6 +187,7 @@ def compute_ratings(
                 rating_after=new_rating_a,
                 k_factor=DEFAULT_K,
                 rated_at=fight.event_date,
+                weight_class=fight.weight_class,
             )
         )
         history.append(
@@ -176,6 +198,7 @@ def compute_ratings(
                 rating_after=new_rating_b,
                 k_factor=DEFAULT_K,
                 rated_at=fight.event_date,
+                weight_class=fight.weight_class,
             )
         )
 
@@ -183,6 +206,8 @@ def compute_ratings(
         ratings[fight.fighter_b_id] = new_rating_b
         rated_fights[fight.fighter_a_id] = rated_fights.get(fight.fighter_a_id, 0) + 1
         rated_fights[fight.fighter_b_id] = rated_fights.get(fight.fighter_b_id, 0) + 1
+        last_division[fight.fighter_a_id] = fight.weight_class
+        last_division[fight.fighter_b_id] = fight.weight_class
         if fight.event_date is not None:
             last_fought_at[fight.fighter_a_id] = fight.event_date
             last_fought_at[fight.fighter_b_id] = fight.event_date
@@ -193,6 +218,7 @@ def compute_ratings(
             rating=rating,
             rated_fights=rated_fights[fighter_id],
             last_fought_at=last_fought_at.get(fighter_id),
+            weight_class=last_division[fighter_id],
         )
         for fighter_id, rating in ratings.items()
     ]

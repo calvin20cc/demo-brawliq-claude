@@ -1,6 +1,6 @@
 # Story 7.5: Ranking Methodology — Weight-Class Segmentation & Recency
 
-**Status:** ready-for-dev
+**Status:** in-progress
 **Epic:** 7 — Fighter Elo Ratings & Rankings (Growth, pulled forward)
 **Story Key:** 7-5-ranking-methodology-weight-class-and-recency
 
@@ -248,9 +248,23 @@ at the floor).
    from 1500. Flagged finding: neither direction resolves the original Brendan Allen complaint on
    its own (decay does clearly fix a different real case — long-retired legends like GSP/Khabib
    still ranking above actives) — this is why Decision 4 was reopened; see Tasks 7–10.
-2. **Schema migration**: add `weight_class` to the `fighter_ratings`/`fighter_rating_history` key
-   (additive migration on top of `0016`). Update `IngestRepository`/`replace_ratings`
-   (`packages/ingest/ingest/ratings.py`) accordingly.
+2. ~~**Schema migration**~~ **Done (2026-12-29)** — `supabase/migrations/
+   0017_fighter_ratings_weight_class.sql`. Added `weight_class` (NOT NULL) to both tables;
+   `fighter_rating_history` backfilled straight from `fights.weight_class` (exact, no judgment
+   call); `fighter_ratings`'s unique key changed from `(fighter_id)` to `(fighter_id,
+   weight_class)`, backfilled via the same "most recent rated fight's division" heuristic
+   `rankings.ts` already uses — an interim single-row-per-fighter value in the *final* schema
+   shape, since `replace_fighter_ratings` always fully deletes-and-reinserts per league anyway, so
+   Task 3's real segmented recompute overwrites it cleanly with no second migration needed.
+   `replace_fighter_ratings` (the RPC) now reads/writes `weight_class` on both inserts (same 4
+   params). Python: `FightInput`, `RatingHistoryRow`, `FighterRatingResult` (`elo.py`) all gained a
+   `weight_class` field; `compute_ratings()`'s actual rating *math* is untouched (still one global
+   number) — it now also tracks each fighter's most-recently-fought division alongside
+   `last_fought_at`, purely as metadata for the new column. `IngestRepository.load_completed_fights`
+   and `.replace_ratings` (`db.py`) updated to select/pass it through. All 121 ingest tests pass;
+   ruff/mypy clean on every file touched. **Still to run**: the migration itself, via whatever
+   applies migrations against this Supabase project today (not run from here — no DB credentials
+   available to this session).
 3. **Engine changes** (`packages/ingest/ingest/elo.py`): segment `compute_ratings()` by weight
    class using the chosen damping fraction for division moves; apply the chosen decay formula to
    stored ratings as a function of time since last fight. Define the rule for which pool(s) a
@@ -285,4 +299,12 @@ at the floor).
 
 ## Dev Agent Record
 
-Not started.
+- **2026-12-29**: Task 1 (backtest) done — see "Task 1 — Backtest Results" above.
+- **2026-12-29**: Task 2 (schema migration) done — `supabase/migrations/
+  0017_fighter_ratings_weight_class.sql`, plus `packages/ingest/ingest/elo.py` and
+  `packages/ingest/ingest/db.py` updated to carry `weight_class` through (metadata only — rating
+  math unchanged, that's Task 3). All 121 ingest tests pass; ruff/mypy clean. **The migration
+  itself has not been applied** — no DB credentials available to this session; needs running
+  against the Supabase project before Task 3's segmented recompute can write real per-division
+  rows against the new key shape.
+- Tasks 3–10 not started.
