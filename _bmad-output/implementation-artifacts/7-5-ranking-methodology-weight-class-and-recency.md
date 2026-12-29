@@ -1,6 +1,6 @@
 # Story 7.5: Ranking Methodology — Weight-Class Segmentation & Recency
 
-**Status:** backlog
+**Status:** ready-for-dev
 **Epic:** 7 — Fighter Elo Ratings & Rankings (Growth, pulled forward)
 **Story Key:** 7-5-ranking-methodology-weight-class-and-recency
 
@@ -42,9 +42,9 @@ Neither of these is wrong per se — they're standard, well-understood propertie
 implementation, and 7.1 explicitly shipped "no tuning/backtesting harness" to justify anything
 fancier. This story is where that tradeoff gets revisited with real data in front of us.
 
-**This story does not yet have locked Acceptance Criteria.** The two candidate changes below are
-materially different in shape and cost, and can be taken independently or together. Open
-Questions below need Calvin's call on direction before this moves to `dev-story`.
+**Decided (2026-12-29):** both candidate directions are in scope — see Decisions below. The two
+changes are materially different in shape and cost but are being taken together; Acceptance
+Criteria and Tasks reflect that.
 
 ---
 
@@ -92,27 +92,55 @@ who just beat them for the title") before picking one.
 
 ---
 
-## Open Questions — need Calvin's call before `dev-story`
+## Decisions (Calvin, 2026-12-29)
 
-1. **Which direction(s)?** Per-weight-class segmentation (direction 1), recency/decay (direction
-   2), both, or neither (close this story, document the limitation instead — see the prior
-   conversation's "just document it" option, still available). These are independent axes; a
-   decision on one doesn't require a decision on the other in the same pass.
-2. **If direction 1: how does a division move handle the old rating?** Fresh `INITIAL_RATING`,
-   full carry-over, or a damped fraction — needs a concrete rule, not a vibe, since it's directly
-   testable against real fighters who've changed weight classes (there are several in the live
-   data: Volkanovski, Oliveira, Makhachev's own 2021 move to 155 among them).
-3. **If direction 2: which decay formula, and what does "floored at a minimum" mean concretely?**
-   Needs a number, not just a shape, and ideally a short backtest against a handful of known
-   layoff cases (a fighter who returned after 2+ years and what the "right" answer should have
-   looked like) before committing.
-4. **Does a champion/title-holder signal belong in this story at all?** Separately flagged during
-   discussion: the schema has no "current champion" concept anywhere (`fighters` table, checked —
-   no `is_champion`/`title_holder` column, no `titles` table), so a "pin the champion to the top
-   regardless of rating" UI treatment would require a **new data source/ingest change**
-   (title-holder tracking isn't scraped today), not just a ranking-math change. Recommended: treat
-   as explicitly out of scope for this story — a different problem (new ingested data) wearing
-   the same "rankings look wrong" complaint. Raise it as its own future story if wanted.
+1. **Which direction(s)? → Both.** Per-weight-class segmentation (direction 1) and
+   recency/inactivity decay (direction 2) are both in scope for this story.
+2. **Division-move handling → Damped carry-over.** When a fighter's rating-relevant weight class
+   changes, their rating in the new division is seeded from a damped fraction of their rating in
+   the old one (not a full carry-over, not a fresh `INITIAL_RATING` restart). The exact damping
+   fraction is **not yet chosen** — it's a concrete-number question, to be settled by backtesting
+   against real division-change fighters already in the data (Volkanovski, Oliveira, Makhachev's
+   2021 move to 155) before it's wired in broadly. Start from a round number like 50% as the
+   working default and adjust from the backtest, don't ship it un-sanity-checked.
+3. **Decay formula → Gradual decay toward 1500, floored.** After some grace period of inactivity,
+   a rating drifts a small amount per month toward the 1500 mean, with a floor so it never falls
+   below some minimum fraction of its peak (avoids a long-idle former champion collapsing toward
+   the mean entirely). The grace period, monthly drift rate, and floor fraction are **not yet
+   chosen** — same as above, these are concrete-number questions for the backtest step, not
+   something to guess and ship. Cross-check candidate numbers against a few known long-layoff
+   returns before picking defaults.
+4. **Champion/title-holder signal → Out of scope.** Confirmed explicitly out of scope for this
+   story; no new story opened for it (can be raised later if still wanted).
+
+**Carried-over open question:** the concrete damping fraction (point 2) and decay
+formula/grace-period/floor (point 3) are deliberately left as numbers-TBD-via-backtest rather than
+guessed here — see Task 1 below.
+
+---
+
+## Acceptance Criteria
+
+1. A separate Elo rating is computed and stored per `(fighter, weight_class)`, via an additive
+   migration on top of `fighter_ratings`/`fighter_rating_history` (migration `0016`) — not a
+   rewrite of that shape.
+2. When a fighter's fights move to a new weight class, their rating there is seeded from a damped
+   fraction of their rating in the prior division (direction 1, Decision 2) — the fraction is a
+   named constant, chosen via Task 1's backtest, not hardcoded as a guess.
+3. A fighter's displayed rating decays gradually toward 1500 as a function of time since their
+   last fight, floored so it never drops below a minimum fraction of its peak (direction 2,
+   Decision 3) — the grace period, monthly rate, and floor are named constants, chosen via Task 1's
+   backtest.
+4. `getRankingsPage`, `getFighterRatingSummary`, `getPreFightRatings`
+   (`app/lib/db/queries/rankings.ts`), `_fetch_current_elo_rating` and `resolve_matchup_weight_class`
+   (`packages/ml-service/ml_service/models/predictor.py`), and any fighter-profile rating display
+   are all updated to read the weight-class-aware, decay-aware rating — no caller silently keeps
+   reading a stale global number.
+5. Before the new ratings replace the old ones in any user-facing surface, the damping fraction and
+   decay formula are backtested against the real cases named in Decisions 2–3 and spot-checked
+   against Calvin's own read of whether the resulting order looks right (e.g., Brendan Allen vs.
+   his division's actual champion; Oliveira post-Lopes-loss).
+6. No champion/title-holder UI treatment is introduced by this story (Decision 4).
 
 ---
 
@@ -141,8 +169,28 @@ who just beat them for the title") before picking one.
 
 ## Tasks / Subtasks
 
-Not broken down yet — blocked on Open Question 1 (which direction(s)) before task planning makes
-sense; direction 1 and direction 2 would have materially different task lists.
+1. **Build an informal backtest harness** against real historical fight data (reusing whatever's
+   convenient from `packages/ingest/ingest/elo.py`'s own test fixtures or a throwaway script) to
+   choose concrete numbers for: the division-move damping fraction (Decision 2), and the decay
+   grace period / monthly rate / floor (Decision 3). Compare candidate values against the known
+   cases named in Decisions 2–3 (AC5). Output: a short written note of the chosen constants and why,
+   not just the numbers alone.
+2. **Schema migration**: add `weight_class` to the `fighter_ratings`/`fighter_rating_history` key
+   (additive migration on top of `0016`). Update `IngestRepository`/`replace_ratings`
+   (`packages/ingest/ingest/ratings.py`) accordingly.
+3. **Engine changes** (`packages/ingest/ingest/elo.py`): segment `compute_ratings()` by weight
+   class using the chosen damping fraction for division moves; apply the chosen decay formula to
+   stored ratings as a function of time since last fight. Define the rule for which pool(s) a
+   cross-division fight (catchweight, unification) updates.
+4. **Update readers**: `app/lib/db/queries/rankings.ts` (`getRankingsPage`,
+   `getFighterRatingSummary`, `getPreFightRatings`), `packages/ml-service/ml_service/models/
+   predictor.py` (`_fetch_current_elo_rating`, `resolve_matchup_weight_class`, `predict_matchup`),
+   and any other caller found via grep for `fighter_ratings`/`.rating` usage.
+5. **Verify against AC5's real cases** end-to-end (rankings page, fighter profile, comparison
+   tool) before considering this done — not just unit-level engine tests.
+6. **Regression-test** the existing Story 7.1–7.4 test suites (elo engine, ratings persistence,
+   predictor, rankings page) to confirm nothing silently broke for leagues/fighters this doesn't
+   change.
 
 ---
 
