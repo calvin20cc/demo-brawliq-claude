@@ -338,7 +338,12 @@ export async function getFightPageData(
   }
 
   // 10. Pre-fight ratings for both fighters (Story 7.3 AC2).
-  const preFightRatings = await getPreFightRatings(fightRow.id, fighterARow.id, fighterBRow.id);
+  const preFightRatings = await getPreFightRatings(
+    fightRow.id,
+    fighterARow.id,
+    fighterBRow.id,
+    fightRow.weightClass
+  );
 
   return {
     fight: fightRow,

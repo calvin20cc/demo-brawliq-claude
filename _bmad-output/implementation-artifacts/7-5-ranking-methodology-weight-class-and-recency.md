@@ -284,10 +284,55 @@ at the floor).
    (they predate `as_of` and assert exact decay-free math — without pinning, they'd have started
    silently failing once real wall-clock time crossed 12 months past their fixture dates). All 129
    ingest tests pass; ruff/mypy clean.
-4. **Update readers**: `app/lib/db/queries/rankings.ts` (`getRankingsPage`,
-   `getFighterRatingSummary`, `getPreFightRatings`), `packages/ml-service/ml_service/models/
-   predictor.py` (`_fetch_current_elo_rating`, `resolve_matchup_weight_class`, `predict_matchup`),
-   and any other caller found via grep for `fighter_ratings`/`.rating` usage.
+4. ~~**Update readers**~~ **Done (2026-12-29)** — `app/lib/db/schema.ts`'s `fighterRatings`/
+   `fighterRatingHistory` Drizzle definitions updated to match migration 0017 (`weightClass`
+   column on both, unique index renamed `idx_fighter_ratings_fighter_id_weight_class` on
+   `(fighterId, weightClass)`) — these had been missed in Task 2, which only touched the raw SQL
+   migration. `rankings.ts`'s three functions all needed real changes, not just plumbing, because
+   `fighter_ratings` going from one row per fighter to one row per `(fighter, weight_class)` breaks
+   assumptions each of them made:
+   - `getRankingsPage`: raised to the user as a genuine product question (no single global ordering
+     survives segmentation) — resolved via **AskUserQuestion**: default to the division with the
+     most currently-eligible fighters when no `?weightClass=` is given, rather than either a mixed
+     cross-division list or a one-row-per-fighter "primary division" compromise. The page
+     (`app/[league]/rankings/page.tsx`) now redirects to that division's canonical URL when none
+     was given, so the weight-class chip highlights correctly and the URL stays bookmarkable. The
+     old `left join lateral` into `fighter_rating_history`/`fights` for "most recent rated fight's
+     weight class" is gone entirely — `fr.weight_class` is a direct column now.
+   - `getFighterRatingSummary`: the "P4P" cross-division rank (`overallRank`) has a real new bug
+     risk here — naively comparing a fighter's primary-division rating against every row in
+     `fighter_ratings` would count a multi-division fighter's *other* rows too, inflating how many
+     people are "ahead of" everyone. Fixed with a `distinct on (fighter_id)` CTE (`my_primary`,
+     picked by `last_fought_at desc` — the same division the old lateral join resolved, no join
+     needed) that dedupes every fighter to one row before the P4P comparison; `weightClassRank`
+     deliberately does NOT dedupe, since within one division every fighter already has at most one
+     row.
+   - `getPreFightRatings`: gained a required `weightClass` parameter (the fight's own division —
+     `notNull` on `fights.weight_class`, so always available at the call site), used to scope the
+     `fighter_ratings` fallback query. Without it, a fighter who has competed in more than one
+     division would match multiple rows with no way to pick the right one. A fighter making their
+     debut in a brand-new division before it's rated correctly still resolves to null/"Unrated" —
+     same meaning as never having a `fighter_ratings` row at all, no new state introduced.
+     `app/lib/db/queries/fight.ts` updated to pass `fightRow.weightClass` through.
+
+   `packages/ml-service/ml_service/models/predictor.py`: `_fetch_current_elo_rating` gained a
+   required `weight_class` parameter and now filters on it — without this, `.maybe_single()` would
+   raise for any fighter with more than one division's row. `_fetch_most_recent_weight_class`
+   simplified to read `weight_class` straight off `fighter_rating_history` (denormalized there
+   since Task 2) instead of joining to `fights` for it. `_predict_core`'s two call sites (`predict`,
+   `predict_matchup`) both already resolve `weight_class` before calling `_fetch_current_elo_rating`,
+   so threading it through was plumbing, not a design question. `build_dataset.py`/`features.py`
+   (training-time) needed no changes — they key off `fighter_rating_history` by
+   `(fight_id, fighter_id)`, which was never ambiguous (one fight has exactly one division).
+
+   Tests updated throughout: `schema.test.ts`, `rankings.test.ts` (rewritten `getRankingsPage`
+   section — new default-division/tie-break/no-eligible-division cases — plus the new
+   `weightClass` param threaded into every `getPreFightRatings` call), `test_predictor.py` (mock
+   chains extended for the second `.eq()`, `_fetch_most_recent_weight_class`'s mock data shape
+   simplified). Full TS suite: 1915 tests, 1914 pass (1 pre-existing, unrelated failure in
+   `trackers.test.tsx` — confirmed via `git stash` to fail identically before this task's changes).
+   `tsc --noEmit` and `eslint` clean on every file touched. Full ml-service suite: 171 pass; ruff
+   and mypy clean (same 3 pre-existing, untouched mypy errors as before, confirmed via `git stash`).
 5. **Verify against AC5's real cases** end-to-end (rankings page, fighter profile, comparison
    tool) before considering this done — not just unit-level engine tests.
 6. **Regression-test** the existing Story 7.1–7.4 test suites (elo engine, ratings persistence,
@@ -330,4 +375,13 @@ at the floor).
   applied before `ratings.py`'s next real run would persist segmented/decayed output; until then
   this is validated by unit tests only (plus the informal backtest script from Task 1, which this
   implementation matches).
-- Tasks 4–10 not started.
+- **2026-12-29**: Task 4 (update readers) done — see Tasks list above for the full writeup.
+  `app/lib/db/schema.ts` brought in line with migration 0017 (was missed in Task 2); all three
+  `rankings.ts` functions updated for the new one-row-per-`(fighter, weight_class)` shape, with one
+  genuine product question (what `getRankingsPage` shows with no weight-class filter) resolved via
+  AskUserQuestion rather than assumed; `predictor.py`'s `_fetch_current_elo_rating` fixed to avoid a
+  `maybe_single()` crash against any multi-division fighter. Full TS suite green (1 pre-existing,
+  unrelated failure); full ml-service suite green; ruff/mypy/tsc/eslint all clean. **Still not
+  exercised against real data** — same blocker as Tasks 2/3: the migration hasn't been applied to
+  the real Supabase project from this session.
+- Tasks 5–10 not started.

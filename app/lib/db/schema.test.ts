@@ -107,13 +107,21 @@ describe("db schema", () => {
       ).toBe(schema.fighters);
     });
 
-    it("fighter_ratings has a unique fighter_id index and defaults rated_fights to 0", () => {
+    it("fighter_ratings has a unique (fighter_id, weight_class) index and defaults rated_fights to 0", () => {
       const { indexes } = getTableConfig(schema.fighterRatings);
-      const unique = indexes.find((i) => i.config.name === "idx_fighter_ratings_fighter_id");
+      const unique = indexes.find(
+        (i) => i.config.name === "idx_fighter_ratings_fighter_id_weight_class"
+      );
       expect(unique?.config.unique).toBe(true);
       const cols = getTableColumns(schema.fighterRatings);
+      expect(cols.weightClass.notNull).toBe(true);
       expect(cols.ratedFights.default).toBe(0);
       expect(cols.lastFoughtAt.notNull).toBe(false);
+    });
+
+    it("fighter_rating_history has a not-null weight_class", () => {
+      const cols = getTableColumns(schema.fighterRatingHistory);
+      expect(cols.weightClass.notNull).toBe(true);
     });
   });
 

@@ -280,6 +280,8 @@ export const modelCalibration = pgTable(
 
 // One row per (fight, fighter): the rating change that fight caused. `rated_at` mirrors the
 // fight's event date, so point-in-time lookups (Story 7.4) don't need to join to events.
+// `weightClass` denormalized straight from `fights.weight_class` (migration 0017, Story 7.5) —
+// this fight's own division, not the fighter's current one.
 export const fighterRatingHistory = pgTable(
   "fighter_rating_history",
   {
@@ -291,6 +293,7 @@ export const fighterRatingHistory = pgTable(
     fighterId: uuid("fighter_id")
       .notNull()
       .references(() => fighters.id),
+    weightClass: text("weight_class").notNull(),
     ratingBefore: doublePrecision("rating_before").notNull(),
     ratingAfter: doublePrecision("rating_after").notNull(),
     kFactor: doublePrecision("k_factor").notNull(),
@@ -302,8 +305,9 @@ export const fighterRatingHistory = pgTable(
   ]
 );
 
-// One row per fighter: the current rating after the latest full recompute (one pound-for-pound
-// rating, not per-weight-class — see the 7.1 story's Dev Notes).
+// One row per (fighter, weight_class): the current rating in that division after the latest
+// full recompute (Story 7.5, migration 0017 — previously one pound-for-pound row per fighter;
+// see the 7.5 story's Decisions for why ratings are now segmented per division).
 export const fighterRatings = pgTable(
   "fighter_ratings",
   {
@@ -312,11 +316,12 @@ export const fighterRatings = pgTable(
     fighterId: uuid("fighter_id")
       .notNull()
       .references(() => fighters.id),
+    weightClass: text("weight_class").notNull(),
     rating: doublePrecision("rating").notNull(),
     ratedFights: integer("rated_fights").notNull().default(0),
     lastFoughtAt: timestamp("last_fought_at", { withTimezone: true }),
   },
-  (t) => [uniqueIndex("idx_fighter_ratings_fighter_id").on(t.fighterId)]
+  (t) => [uniqueIndex("idx_fighter_ratings_fighter_id_weight_class").on(t.fighterId, t.weightClass)]
 );
 
 // Columns per AR9. `timestamp` is the event time; created_at/updated_at satisfy AC#3.

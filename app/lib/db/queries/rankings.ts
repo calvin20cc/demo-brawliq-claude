@@ -58,6 +58,11 @@ export interface RankingsPage {
   nextCursor: string | null;
   /** distinct weight classes among currently-ranked (active/threshold/window-filtered) fighters */
   weightClasses: string[];
+  /** The division actually ranked (either `filters.weightClass`, or the busiest division when
+   *  none was given — Story 7.5 Decision 1 made ratings per-division, so an unfiltered flat list
+   *  spanning every division is no longer a single meaningful ordering). Null only when the
+   *  league has no eligible fighters in any division. */
+  selectedWeightClass: string | null;
 }
 
 // ── Internal row shapes (raw `db.execute` results are snake_case, untyped) ──────
@@ -70,6 +75,11 @@ interface RankRow {
   rating: string | number;
   last_fought_at: Date | string | null;
   weight_class: string | null;
+}
+
+interface WeightClassCountRow {
+  weight_class: string;
+  fighter_count: string | number;
 }
 
 function toDate(value: Date | string | null): Date | null {
@@ -117,15 +127,43 @@ export async function getRankingsPage(
   // binding it as an integer parameter) — fall back to the first page instead of a 500.
   const parsedCursor = filters.cursor !== undefined ? Number(filters.cursor) : 0;
   const cursorRank = Number.isFinite(parsedCursor) && parsedCursor >= 0 ? parsedCursor : 0;
-  const weightClassCondition =
-    filters.weightClass !== undefined ? sql`and mrwc.weight_class = ${filters.weightClass}` : sql``;
+
+  // Division populations among currently-eligible (active/threshold/window-filtered) fighters —
+  // serves both the chip list (every distinct division, regardless of selection) and, when the
+  // caller gave no `filters.weightClass`, picking which division to actually rank (Story 7.5
+  // Decision 1: `fighter_ratings` is now one row per (fighter, weight_class), so "rank everyone
+  // league-wide on one number" no longer has a single meaning — default to the division with the
+  // most eligible fighters, tie-broken alphabetically for determinism). `weight_class` is a
+  // direct column post-migration-0017 — no more lateral join to fighter_rating_history/fights.
+  const weightClassRows = (await db.execute(sql`
+    select fr.weight_class, count(*) as fighter_count
+    from fighter_ratings fr
+    inner join fighters f on f.id = fr.fighter_id
+    where fr.league_id = ${leagueRow.id}
+      and f.is_active = true
+      and fr.rated_fights >= ${MIN_RATED_FIGHTS}
+      and fr.last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
+    group by fr.weight_class
+    order by fr.weight_class
+  `)) as unknown as WeightClassCountRow[];
+
+  const weightClasses = weightClassRows.map((r) => r.weight_class);
+  const defaultWeightClass = weightClassRows.reduce<WeightClassCountRow | null>(
+    (best, row) =>
+      best === null || toNumber(row.fighter_count) > toNumber(best.fighter_count) ? row : best,
+    null
+  )?.weight_class;
+  const selectedWeightClass = filters.weightClass ?? defaultWeightClass ?? null;
+
+  if (selectedWeightClass === null) {
+    return { fighters: [], nextCursor: null, weightClasses: [], selectedWeightClass: null };
+  }
 
   // Ranked, filtered candidate set, keyset-paginated by absolute rank (also the display value
   // AC1 needs — computing rank via `row_number()` over the full ordering serves double duty as
   // both the cursor and what's shown, rather than a separate (rating, fighterId) tuple cursor).
-  // `left join lateral` for the weight-class filter rather than denormalizing it onto
-  // fighter_ratings (Open Question 2) — correlated against the (fighter_id, rated_at) index
-  // migration 0016 already created, bounded by this league's roster size.
+  // Always scoped to exactly one division (`selectedWeightClass`) — ranking across independently-
+  // seeded division pools isn't a meaningful single ordering (Story 7.5 Decision 1).
   const rows = (await db.execute(sql`
     select * from (
       select
@@ -134,23 +172,15 @@ export async function getRankingsPage(
         fr.last_fought_at,
         f.slug,
         f.full_name,
-        mrwc.weight_class,
+        fr.weight_class,
         row_number() over (order by fr.rating desc, fr.fighter_id asc) as rank
       from fighter_ratings fr
       inner join fighters f on f.id = fr.fighter_id
-      left join lateral (
-        select fi.weight_class
-        from fighter_rating_history frh
-        inner join fights fi on fi.id = frh.fight_id
-        where frh.fighter_id = fr.fighter_id
-        order by frh.rated_at desc nulls last
-        limit 1
-      ) mrwc on true
       where fr.league_id = ${leagueRow.id}
         and f.is_active = true
         and fr.rated_fights >= ${MIN_RATED_FIGHTS}
         and fr.last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
-        ${weightClassCondition}
+        and fr.weight_class = ${selectedWeightClass}
     ) ranked
     where rank > ${cursorRank}
     order by rank
@@ -212,33 +242,11 @@ export async function getRankingsPage(
     weightClass: row.weight_class,
   }));
 
-  // 3. Weight classes for the chip list — scoped to the already-filtered candidate set (active +
-  //    threshold + window), independent of any currently-selected weight class, so switching
-  //    chips always shows the other classes that still have ranked fighters in them.
-  const weightClassRows = (await db.execute(sql`
-    select distinct mrwc.weight_class
-    from fighter_ratings fr
-    inner join fighters f on f.id = fr.fighter_id
-    left join lateral (
-      select fi.weight_class
-      from fighter_rating_history frh
-      inner join fights fi on fi.id = frh.fight_id
-      where frh.fighter_id = fr.fighter_id
-      order by frh.rated_at desc nulls last
-      limit 1
-    ) mrwc on true
-    where fr.league_id = ${leagueRow.id}
-      and f.is_active = true
-      and fr.rated_fights >= ${MIN_RATED_FIGHTS}
-      and fr.last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
-      and mrwc.weight_class is not null
-    order by mrwc.weight_class
-  `)) as unknown as { weight_class: string }[];
-
   return {
     fighters,
     nextCursor,
-    weightClasses: weightClassRows.map((r) => r.weight_class),
+    weightClasses,
+    selectedWeightClass,
   };
 }
 
@@ -284,29 +292,40 @@ export async function getFighterRatingSummary(
   leagueId: string,
   fighterId: string
 ): Promise<FighterRatingSummary | null> {
+  // `fighter_ratings` is now one row per (fighter, weight_class) (Story 7.5, migration 0017), so
+  // a fighter can have several rows — `my_primary` picks each fighter's single most-recently-
+  // fought division (same "mrwc" semantic the old lateral join computed, now just the row with
+  // the latest `last_fought_at`, no join needed) and is reused both to resolve this fighter's own
+  // row and, for `overall_ahead`'s P4P comparison, to dedupe every *other* fighter down to one row
+  // each too — otherwise a fighter who has competed in multiple divisions would be counted once
+  // per division instead of once. `weight_class_ahead` deliberately does NOT dedupe: it compares
+  // against every row actually in this fighter's division, same scope as getRankingsPage.
   const rows = (await db.execute(sql`
-    with my as (
-      select
+    with my_primary as (
+      select distinct on (fr.fighter_id)
         fr.fighter_id,
         fr.rating,
         fr.rated_fights,
-        f.is_active,
-        mrwc.weight_class,
-        (
-          f.is_active
-          and fr.last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
-        ) as eligible
+        fr.weight_class,
+        fr.last_fought_at,
+        f.is_active
       from fighter_ratings fr
       inner join fighters f on f.id = fr.fighter_id
-      left join lateral (
-        select fi.weight_class
-        from fighter_rating_history frh
-        inner join fights fi on fi.id = frh.fight_id
-        where frh.fighter_id = fr.fighter_id
-        order by frh.rated_at desc nulls last
-        limit 1
-      ) mrwc on true
-      where fr.league_id = ${leagueId} and fr.fighter_id = ${fighterId}
+      where fr.league_id = ${leagueId}
+      order by fr.fighter_id, fr.last_fought_at desc nulls last
+    ),
+    my as (
+      select
+        fighter_id,
+        rating,
+        rated_fights,
+        weight_class,
+        (
+          is_active
+          and last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
+        ) as eligible
+      from my_primary
+      where fighter_id = ${fighterId}
     )
     select
       my.rating,
@@ -314,30 +333,20 @@ export async function getFighterRatingSummary(
       my.weight_class,
       my.eligible,
       (
-        select count(*) from fighter_ratings fr2
-        inner join fighters f2 on f2.id = fr2.fighter_id
-        where fr2.league_id = ${leagueId}
-          and f2.is_active = true
-          and fr2.rated_fights >= ${MIN_RATED_FIGHTS}
-          and fr2.last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
-          and (fr2.rating > my.rating or (fr2.rating = my.rating and fr2.fighter_id < my.fighter_id))
+        select count(*) from my_primary p2
+        where p2.is_active = true
+          and p2.rated_fights >= ${MIN_RATED_FIGHTS}
+          and p2.last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
+          and (p2.rating > my.rating or (p2.rating = my.rating and p2.fighter_id < my.fighter_id))
       ) as overall_ahead,
       (
         select count(*) from fighter_ratings fr2
         inner join fighters f2 on f2.id = fr2.fighter_id
-        left join lateral (
-          select fi2.weight_class
-          from fighter_rating_history frh2
-          inner join fights fi2 on fi2.id = frh2.fight_id
-          where frh2.fighter_id = fr2.fighter_id
-          order by frh2.rated_at desc nulls last
-          limit 1
-        ) mrwc2 on true
         where fr2.league_id = ${leagueId}
           and f2.is_active = true
           and fr2.rated_fights >= ${MIN_RATED_FIGHTS}
           and fr2.last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
-          and mrwc2.weight_class = my.weight_class
+          and fr2.weight_class = my.weight_class
           and (fr2.rating > my.rating or (fr2.rating = my.rating and fr2.fighter_id < my.fighter_id))
       ) as weight_class_ahead
     from my
@@ -372,12 +381,16 @@ export async function getFighterRatingSummary(
 // passed in: a fight that was actually rated (completed, decisive-or-drawn) has a
 // fighter_rating_history row keyed on (fightId, fighterId) and that row's `ratingBefore` is used;
 // every other case (scheduled, cancelled, or a completed void/no-contest result elo.py never
-// rates) has no such row and falls back to the fighter's current fighter_ratings.rating — the
-// best available estimate when there is no fight-specific snapshot.
+// rates) has no such row and falls back to the fighter's current fighter_ratings.rating for THIS
+// fight's own weight class (Story 7.5 — `fighter_ratings` is now one row per (fighter,
+// weight_class), so the fallback must be scoped to the division this fight is actually in; a
+// fighter making their debut in a new division before it's rated has no such row yet and
+// correctly falls back to null/"Unrated", same as never having a fighter_ratings row at all).
 export async function getPreFightRatings(
   fightId: string,
   fighterAId: string,
-  fighterBId: string
+  fighterBId: string,
+  weightClass: string
 ): Promise<{ fighterA: number | null; fighterB: number | null }> {
   const fighterIds = [fighterAId, fighterBId];
 
@@ -401,7 +414,12 @@ export async function getPreFightRatings(
         ratedFights: fighterRatings.ratedFights,
       })
       .from(fighterRatings)
-      .where(inArray(fighterRatings.fighterId, fighterIds)),
+      .where(
+        and(
+          inArray(fighterRatings.fighterId, fighterIds),
+          eq(fighterRatings.weightClass, weightClass)
+        )
+      ),
   ]);
 
   const historyByFighter = new Map(historyRows.map((r) => [r.fighterId, r.ratingBefore]));

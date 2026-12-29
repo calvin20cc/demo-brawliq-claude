@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -108,11 +109,17 @@ def test_lookup_calibration_returns_none_when_no_rows() -> None:
 # ── _fetch_current_elo_rating ─────────────────────────────────────────────────
 
 
+def _elo_rating_chain(mock_db: MagicMock) -> Any:
+    return (
+        mock_db.table.return_value.select.return_value.eq.return_value.eq.return_value
+    )
+
+
 def test_fetch_current_elo_rating_returns_value() -> None:
     mock_db = MagicMock()
-    chain = mock_db.table.return_value.select.return_value.eq.return_value
+    chain = _elo_rating_chain(mock_db)
     chain.maybe_single.return_value.execute.return_value.data = {"rating": 1584.5}
-    result = _fetch_current_elo_rating("fighter-1", mock_db)
+    result = _fetch_current_elo_rating("fighter-1", "Welterweight", mock_db)
     assert result == pytest.approx(1584.5)
 
 
@@ -122,17 +129,17 @@ def test_fetch_current_elo_rating_returns_none_when_no_row() -> None:
     # AttributeError this caused in predict_upcoming.py against live data
     # (a fighter with no fighter_ratings row, e.g. never had a rated fight).
     mock_db = MagicMock()
-    chain = mock_db.table.return_value.select.return_value.eq.return_value
+    chain = _elo_rating_chain(mock_db)
     chain.maybe_single.return_value.execute.return_value = None
-    result = _fetch_current_elo_rating("fighter-1", mock_db)
+    result = _fetch_current_elo_rating("fighter-1", "Welterweight", mock_db)
     assert result is None
 
 
 def test_fetch_current_elo_rating_returns_none_when_data_is_none() -> None:
     mock_db = MagicMock()
-    chain = mock_db.table.return_value.select.return_value.eq.return_value
+    chain = _elo_rating_chain(mock_db)
     chain.maybe_single.return_value.execute.return_value.data = None
-    result = _fetch_current_elo_rating("fighter-1", mock_db)
+    result = _fetch_current_elo_rating("fighter-1", "Welterweight", mock_db)
     assert result is None
 
 
@@ -529,7 +536,7 @@ def test_fetch_most_recent_weight_class_returns_value() -> None:
     mock_db = MagicMock()
     chain = mock_db.table.return_value.select.return_value.eq.return_value
     chain.order.return_value.limit.return_value.execute.return_value.data = [
-        {"rated_at": "2026-01-01", "fights": {"weight_class": "Lightweight"}}
+        {"rated_at": "2026-01-01", "weight_class": "Lightweight"}
     ]
     result = _fetch_most_recent_weight_class("fighter-1", mock_db)
     assert result == "Lightweight"
@@ -543,12 +550,13 @@ def test_fetch_most_recent_weight_class_returns_none_when_no_rows() -> None:
     assert result is None
 
 
-def test_fetch_most_recent_weight_class_returns_none_when_embed_is_null() -> None:
-    # A fighter_rating_history row whose fight was deleted/unlinked (embed is null).
+def test_fetch_most_recent_weight_class_returns_none_when_value_is_null() -> None:
+    # A fighter_rating_history row with no weight_class recorded (shouldn't happen
+    # post-migration-0017's NOT NULL, but the column read stays defensive).
     mock_db = MagicMock()
     chain = mock_db.table.return_value.select.return_value.eq.return_value
     chain.order.return_value.limit.return_value.execute.return_value.data = [
-        {"rated_at": "2026-01-01", "fights": None}
+        {"rated_at": "2026-01-01", "weight_class": None}
     ]
     result = _fetch_most_recent_weight_class("fighter-1", mock_db)
     assert result is None

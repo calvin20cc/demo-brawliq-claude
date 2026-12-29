@@ -87,6 +87,10 @@ function makeRankRow(over: Record<string, unknown> = {}) {
   };
 }
 
+function makeWeightClassCountRow(over: Record<string, unknown> = {}) {
+  return { weight_class: "Lightweight", fighter_count: 1, ...over };
+}
+
 function makeFight(over: Record<string, unknown> = {}) {
   return {
     winnerId: "fighter-1",
@@ -97,10 +101,12 @@ function makeFight(over: Record<string, unknown> = {}) {
   };
 }
 
-/** Queue up the two db.execute calls (ranked rows, then weight-class rows). */
-function setupExecute(rankRows: unknown[], weightClassRows: unknown[] = []) {
+/** Queue up the two db.execute calls (weight-class/count rows, then ranked rows — the division
+ *  population query always runs first, since it may need to pick the default division before the
+ *  ranked query can even be built). */
+function setupExecute(weightClassCountRows: unknown[], rankRows: unknown[] = []) {
+  m.executeQueue.push(weightClassCountRows);
   m.executeQueue.push(rankRows);
-  m.executeQueue.push(weightClassRows);
 }
 
 beforeEach(() => {
@@ -119,11 +125,12 @@ describe("getRankingsPage", () => {
 
   it("returns ranked fighters with rank/rating/weightClass and an empty record when no fights match", async () => {
     m.selectQueue.push([LEAGUE]);
-    setupExecute([makeRankRow()]);
+    setupExecute([makeWeightClassCountRow()], [makeRankRow()]);
     m.selectQueue.push([]); // fights select
 
     const result = await getRankingsPage("ufc", {});
     expect(result).not.toBeNull();
+    expect(result!.selectedWeightClass).toBe("Lightweight");
     expect(result!.fighters).toEqual([
       {
         rank: 1,
@@ -138,13 +145,28 @@ describe("getRankingsPage", () => {
     ]);
   });
 
-  it("skips the fights query entirely when the page is empty", async () => {
+  it("skips the fights query entirely when the ranked page is empty", async () => {
     m.selectQueue.push([LEAGUE]);
-    setupExecute([]);
+    setupExecute([makeWeightClassCountRow()], []);
 
     const result = await getRankingsPage("ufc", {});
     expect(result!.fighters).toEqual([]);
     // only the league-lookup select ran; no fights select was issued
+    expect(m.selectQueue).toHaveLength(0);
+  });
+
+  it("returns an empty page without ever querying ranks when no division has an eligible fighter", async () => {
+    m.selectQueue.push([LEAGUE]);
+    m.executeQueue.push([]); // weight-class/count query — no rows at all
+
+    const result = await getRankingsPage("ufc", {});
+    expect(result).toEqual({
+      fighters: [],
+      nextCursor: null,
+      weightClasses: [],
+      selectedWeightClass: null,
+    });
+    expect(m.execute).toHaveBeenCalledTimes(1);
     expect(m.selectQueue).toHaveLength(0);
   });
 
@@ -153,7 +175,7 @@ describe("getRankingsPage", () => {
     const rows = Array.from({ length: PAGE_SIZE + 1 }, (_, i) =>
       makeRankRow({ rank: i + 1, fighter_id: `fighter-${i + 1}`, slug: `fighter-${i + 1}` })
     );
-    setupExecute(rows);
+    setupExecute([makeWeightClassCountRow()], rows);
     m.selectQueue.push([]); // fights select
 
     const result = await getRankingsPage("ufc", {});
@@ -163,7 +185,7 @@ describe("getRankingsPage", () => {
 
   it("returns nextCursor null when PAGE_SIZE or fewer rows come back", async () => {
     m.selectQueue.push([LEAGUE]);
-    setupExecute([makeRankRow()]);
+    setupExecute([makeWeightClassCountRow()], [makeRankRow()]);
     m.selectQueue.push([]);
 
     const result = await getRankingsPage("ufc", {});
@@ -172,10 +194,13 @@ describe("getRankingsPage", () => {
 
   it("counts a win, a loss, and a decision draw correctly, skipping opponents outside the ranked page", async () => {
     m.selectQueue.push([LEAGUE]);
-    setupExecute([
-      makeRankRow({ rank: 1, fighter_id: "fighter-1", slug: "fighter-1" }),
-      makeRankRow({ rank: 2, fighter_id: "fighter-2", slug: "fighter-2" }),
-    ]);
+    setupExecute(
+      [makeWeightClassCountRow()],
+      [
+        makeRankRow({ rank: 1, fighter_id: "fighter-1", slug: "fighter-1" }),
+        makeRankRow({ rank: 2, fighter_id: "fighter-2", slug: "fighter-2" }),
+      ]
+    );
     m.selectQueue.push([
       // fighter-1 beats an opponent who isn't on this page — only fighter-1's side counts
       makeFight({ winnerId: "fighter-1", fighterAId: "fighter-1", fighterBId: "outsider" }),
@@ -210,40 +235,62 @@ describe("getRankingsPage", () => {
     expect(byId.get("fighter-2")).toEqual({ wins: 0, losses: 1, draws: 1 });
   });
 
-  it("includes the weight-class filter in the raw SQL when provided", async () => {
+  it("scopes the ranked query to the given weight-class filter", async () => {
     m.selectQueue.push([LEAGUE]);
-    setupExecute([]);
+    setupExecute([], []);
 
     await getRankingsPage("ufc", { weightClass: "Welterweight" });
-    const queryChunks = (m.execute.mock.calls[0]![0] as { queryChunks: unknown[] }).queryChunks;
-    expect(sqlText(queryChunks)).toMatch(/and mrwc\.weight_class = /);
+    const queryChunks = (m.execute.mock.calls[1]![0] as { queryChunks: unknown[] }).queryChunks;
+    expect(sqlText(queryChunks)).toMatch(/and fr\.weight_class = /);
     expect(flattenChunks(queryChunks)).toContain("Welterweight");
   });
 
-  it("omits the weight-class condition when no filter is given", async () => {
+  it("defaults to the division with the most eligible fighters when no filter is given", async () => {
     m.selectQueue.push([LEAGUE]);
-    setupExecute([]);
+    setupExecute(
+      [
+        { weight_class: "Lightweight", fighter_count: 2 },
+        { weight_class: "Welterweight", fighter_count: 5 },
+      ],
+      []
+    );
 
     await getRankingsPage("ufc", {});
-    const queryChunks = (m.execute.mock.calls[0]![0] as { queryChunks: unknown[] }).queryChunks;
-    expect(sqlText(queryChunks)).not.toMatch(/and mrwc\.weight_class = /);
+    const queryChunks = (m.execute.mock.calls[1]![0] as { queryChunks: unknown[] }).queryChunks;
+    expect(flattenChunks(queryChunks)).toContain("Welterweight");
+  });
+
+  it("tie-breaks the default division alphabetically when fighter counts are equal", async () => {
+    m.selectQueue.push([LEAGUE]);
+    // already alphabetically ordered, same as the real `order by fr.weight_class` clause
+    setupExecute(
+      [
+        { weight_class: "Bantamweight", fighter_count: 3 },
+        { weight_class: "Lightweight", fighter_count: 3 },
+      ],
+      []
+    );
+
+    await getRankingsPage("ufc", {});
+    const queryChunks = (m.execute.mock.calls[1]![0] as { queryChunks: unknown[] }).queryChunks;
+    expect(flattenChunks(queryChunks)).toContain("Bantamweight");
   });
 
   it("filters on MIN_RATED_FIGHTS", async () => {
     m.selectQueue.push([LEAGUE]);
-    setupExecute([]);
+    setupExecute([makeWeightClassCountRow()], []);
 
     await getRankingsPage("ufc", {});
-    const queryChunks = (m.execute.mock.calls[0]![0] as { queryChunks: unknown[] }).queryChunks;
+    const queryChunks = (m.execute.mock.calls[1]![0] as { queryChunks: unknown[] }).queryChunks;
     expect(flattenChunks(queryChunks)).toContain(MIN_RATED_FIGHTS);
   });
 
   it("falls back to the first page for a non-numeric cursor instead of passing NaN through", async () => {
     m.selectQueue.push([LEAGUE]);
-    setupExecute([]);
+    setupExecute([makeWeightClassCountRow()], []);
 
     await getRankingsPage("ufc", { cursor: "not-a-number" });
-    const queryChunks = (m.execute.mock.calls[0]![0] as { queryChunks: unknown[] }).queryChunks;
+    const queryChunks = (m.execute.mock.calls[1]![0] as { queryChunks: unknown[] }).queryChunks;
     const chunks = flattenChunks(queryChunks);
     expect(chunks).toContain(0);
     expect(chunks.some((c) => typeof c === "number" && Number.isNaN(c))).toBe(false);
@@ -251,10 +298,10 @@ describe("getRankingsPage", () => {
 
   it("falls back to the first page for a negative cursor", async () => {
     m.selectQueue.push([LEAGUE]);
-    setupExecute([]);
+    setupExecute([makeWeightClassCountRow()], []);
 
     await getRankingsPage("ufc", { cursor: "-5" });
-    const queryChunks = (m.execute.mock.calls[0]![0] as { queryChunks: unknown[] }).queryChunks;
+    const queryChunks = (m.execute.mock.calls[1]![0] as { queryChunks: unknown[] }).queryChunks;
     const chunks = flattenChunks(queryChunks);
     expect(chunks).toContain(0);
     expect(chunks).not.toContain(-5);
@@ -262,24 +309,30 @@ describe("getRankingsPage", () => {
 
   it("passes a valid numeric cursor straight through", async () => {
     m.selectQueue.push([LEAGUE]);
-    setupExecute([]);
+    setupExecute([makeWeightClassCountRow()], []);
 
     await getRankingsPage("ufc", { cursor: "12" });
-    const queryChunks = (m.execute.mock.calls[0]![0] as { queryChunks: unknown[] }).queryChunks;
+    const queryChunks = (m.execute.mock.calls[1]![0] as { queryChunks: unknown[] }).queryChunks;
     expect(flattenChunks(queryChunks)).toContain(12);
   });
 
-  it("returns the distinct weight classes from the second query", async () => {
+  it("returns the distinct weight classes from the weight-class query, independent of the selected one", async () => {
     m.selectQueue.push([LEAGUE]);
-    setupExecute([], [{ weight_class: "Lightweight" }, { weight_class: "Welterweight" }]);
+    setupExecute(
+      [
+        { weight_class: "Lightweight", fighter_count: 1 },
+        { weight_class: "Welterweight", fighter_count: 1 },
+      ],
+      []
+    );
 
-    const result = await getRankingsPage("ufc", {});
+    const result = await getRankingsPage("ufc", { weightClass: "Welterweight" });
     expect(result!.weightClasses).toEqual(["Lightweight", "Welterweight"]);
   });
 
   it("converts string rating/rank values from the driver to numbers", async () => {
     m.selectQueue.push([LEAGUE]);
-    setupExecute([makeRankRow({ rank: "3", rating: "1550.5" })]);
+    setupExecute([makeWeightClassCountRow()], [makeRankRow({ rank: "3", rating: "1550.5" })]);
     m.selectQueue.push([]);
 
     const result = await getRankingsPage("ufc", {});
@@ -287,14 +340,13 @@ describe("getRankingsPage", () => {
     expect(result!.fighters[0]!.rating).toBe(1550.5);
   });
 
-  it("returns null lastFoughtAt and weightClass when the driver sends null", async () => {
+  it("returns null lastFoughtAt when the driver sends null", async () => {
     m.selectQueue.push([LEAGUE]);
-    setupExecute([makeRankRow({ last_fought_at: null, weight_class: null })]);
+    setupExecute([makeWeightClassCountRow()], [makeRankRow({ last_fought_at: null })]);
     m.selectQueue.push([]);
 
     const result = await getRankingsPage("ufc", {});
     expect(result!.fighters[0]!.lastFoughtAt).toBeNull();
-    expect(result!.fighters[0]!.weightClass).toBeNull();
   });
 });
 
@@ -401,14 +453,14 @@ describe("getPreFightRatings", () => {
       { fighterId: "fighter-a", rating: 1620, ratedFights: 10 },
       { fighterId: "fighter-b", rating: 1500, ratedFights: 10 },
     ]);
-    const result = await getPreFightRatings("fight-1", "fighter-a", "fighter-b");
+    const result = await getPreFightRatings("fight-1", "fighter-a", "fighter-b", "Lightweight");
     expect(result.fighterA).toBe(1580);
   });
 
   it("falls back to the current rating when no fight-specific history row exists (scheduled/void)", async () => {
     m.selectQueue.push([]); // no history row for this fight
     m.selectQueue.push([{ fighterId: "fighter-a", rating: 1620, ratedFights: 10 }]);
-    const result = await getPreFightRatings("fight-1", "fighter-a", "fighter-b");
+    const result = await getPreFightRatings("fight-1", "fighter-a", "fighter-b", "Lightweight");
     expect(result.fighterA).toBe(1620);
   });
 
@@ -417,14 +469,24 @@ describe("getPreFightRatings", () => {
     m.selectQueue.push([
       { fighterId: "fighter-a", rating: 1500, ratedFights: MIN_RATED_FIGHTS - 1 },
     ]);
-    const result = await getPreFightRatings("fight-1", "fighter-a", "fighter-b");
+    const result = await getPreFightRatings("fight-1", "fighter-a", "fighter-b", "Lightweight");
     expect(result.fighterA).toBeNull();
   });
 
   it("returns null (Unrated) for a fighter with no fighter_ratings row at all", async () => {
     m.selectQueue.push([]);
     m.selectQueue.push([]);
-    const result = await getPreFightRatings("fight-1", "fighter-a", "fighter-b");
+    const result = await getPreFightRatings("fight-1", "fighter-a", "fighter-b", "Lightweight");
+    expect(result).toEqual({ fighterA: null, fighterB: null });
+  });
+
+  it("returns null (Unrated) for a fighter with ratings in other divisions but not this fight's", async () => {
+    // e.g. a divisional debut: the fighter has an old fighter_ratings row for their previous
+    // weight class, but none yet for the one this fight is actually in (Story 7.5) — the query
+    // itself is scoped to `weightClass`, so a non-matching row simply never comes back here.
+    m.selectQueue.push([]); // no history row for this fight
+    m.selectQueue.push([]); // no current row for THIS weight class either
+    const result = await getPreFightRatings("fight-1", "fighter-a", "fighter-b", "Welterweight");
     expect(result).toEqual({ fighterA: null, fighterB: null });
   });
 
@@ -434,7 +496,7 @@ describe("getPreFightRatings", () => {
       { fighterId: "fighter-a", rating: 1650, ratedFights: 10 },
       { fighterId: "fighter-b", rating: 1510, ratedFights: 8 },
     ]);
-    const result = await getPreFightRatings("fight-1", "fighter-a", "fighter-b");
+    const result = await getPreFightRatings("fight-1", "fighter-a", "fighter-b", "Lightweight");
     expect(result.fighterA).toBe(1580); // history row wins over current rating
     expect(result.fighterB).toBe(1510); // falls back to current rating
   });

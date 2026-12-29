@@ -35,6 +35,25 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-06-03
+last_updated: 2026-12-29  # story 7-5 Task 4 (update readers) done, in-progress overall
+# 2026-12-29: story 7-5 Task 4 (update readers) done. app/lib/db/schema.ts's fighterRatings/
+#   fighterRatingHistory Drizzle definitions brought in line with migration 0017 (missed in Task
+#   2). rankings.ts's three functions all needed real fixes, not just plumbing, now that
+#   fighter_ratings is one row per (fighter, weight_class): getRankingsPage's "no weightClass
+#   filter" behavior was a genuine product question with no single right answer post-segmentation
+#   -- resolved via AskUserQuestion: default to the division with the most eligible fighters, and
+#   redirect the page to that division's canonical URL so the chip/URL stay consistent.
+#   getFighterRatingSummary's P4P rank (overallRank) had a real new double-counting bug risk (a
+#   multi-division fighter's extra rows would inflate "ahead of me" counts) -- fixed with a
+#   `distinct on (fighter_id)` CTE deduping every fighter to their primary division first.
+#   getPreFightRatings gained a required weightClass param (the fight's own division) to correctly
+#   scope its fallback query. predictor.py's _fetch_current_elo_rating gained the same
+#   weight_class filter -- without it, .maybe_single() would raise for any multi-division fighter.
+#   All the old `left join lateral` machinery for "most recent rated fight's weight class" is gone
+#   -- weight_class is a direct column everywhere now. Full TS suite: 1914/1915 pass (1
+#   pre-existing, unrelated failure, confirmed via git stash); full ml-service suite: 171 pass;
+#   ruff/mypy/tsc/eslint all clean. Still not exercised against real data -- the migration still
+#   hasn't been applied to the real Supabase project from this session.
 # last_updated: 2026-12-29  # story 7-5 Task 3 (engine changes) done, in-progress overall
 # 2026-12-29: story 7-5 Task 3 (engine changes) done. compute_ratings() (elo.py) now replays into
 #   a (fighter, weight_class) pool instead of one global rating per fighter. A fight updates only

@@ -162,18 +162,27 @@ def _fetch_fight_row(fight_id: UUID, db: Client) -> Row:
     return data
 
 
-def _fetch_current_elo_rating(fighter_id: str, db: Client) -> float | None:
-    """Return the fighter's current Elo rating (Story 7.1's fighter_ratings.rating).
+def _fetch_current_elo_rating(
+    fighter_id: str, weight_class: str, db: Client
+) -> float | None:
+    """Return the fighter's current Elo rating in `weight_class` (Story 7.1's
+    fighter_ratings.rating; per-division as of Story 7.5's migration 0017).
 
     Used for inference, never a fight-specific fighter_rating_history row — a
     scheduled fight hasn't happened yet, so no such row exists. Mirrors Story
-    7.3's getPreFightRatings fallback semantics on the TS side. None when the
-    fighter has no fighter_ratings row.
+    7.3's getPreFightRatings fallback semantics on the TS side, including the
+    weight-class scoping added there in Story 7.5: `fighter_ratings` is now one
+    row per (fighter, weight_class), so without this filter a fighter who has
+    competed in more than one division would match multiple rows and
+    `maybe_single()` would raise. None when the fighter has no fighter_ratings
+    row for this specific division (e.g. their debut fight there hasn't been
+    rated yet).
     """
     result = (
         db.table("fighter_ratings")
         .select("rating")
         .eq("fighter_id", fighter_id)
+        .eq("weight_class", weight_class)
         .maybe_single()
         .execute()
     )
@@ -192,15 +201,18 @@ def _fetch_current_elo_rating(fighter_id: str, db: Client) -> float | None:
 def _fetch_most_recent_weight_class(fighter_id: str, db: Client) -> str | None:
     """Weight class of this fighter's most recent *rated* fight.
 
-    Same "most recent rated fight's weight class" semantics as the TS side's
-    `mrwc` lateral join (rankings.ts) — a fighter has no single fixed weight
-    class (they move between divisions), so this is the best available
-    estimate when there's no real fight row to read `weight_class` from
-    directly (used by `predict_matchup` for a hypothetical pairing).
+    Same "most recently fought division" semantics as the TS side's
+    `getFighterRatingSummary` primary-row pick (rankings.ts) — a fighter has no
+    single fixed weight class (they move between divisions), so this is the
+    best available estimate when there's no real fight row to read
+    `weight_class` from directly (used by `predict_matchup` for a hypothetical
+    pairing). Reads `weight_class` straight off `fighter_rating_history`
+    (denormalized there since Story 7.5's migration 0017) rather than joining
+    to `fights` — it's that fight's own division either way.
     """
     result = (
         db.table("fighter_rating_history")
-        .select("rated_at, fights(weight_class)")
+        .select("rated_at, weight_class")
         .eq("fighter_id", fighter_id)
         .order("rated_at", desc=True, nullsfirst=False)
         .limit(1)
@@ -209,8 +221,8 @@ def _fetch_most_recent_weight_class(fighter_id: str, db: Client) -> str | None:
     rows = cast(list[dict[str, Any]], result.data or [])
     if not rows:
         return None
-    fight = cast(dict[str, Any] | None, rows[0].get("fights"))
-    return str(fight["weight_class"]) if fight and fight.get("weight_class") else None
+    weight_class = rows[0].get("weight_class")
+    return str(weight_class) if weight_class else None
 
 
 def resolve_matchup_weight_class(
@@ -499,8 +511,8 @@ def _predict_core(
     history_b = _fetch_fighter_history(fighter_b_id, db)
     _fill_opponent_prior_win_pct(history_a, history_b)
 
-    elo_rating_a = _fetch_current_elo_rating(fighter_a_id, db)
-    elo_rating_b = _fetch_current_elo_rating(fighter_b_id, db)
+    elo_rating_a = _fetch_current_elo_rating(fighter_a_id, weight_class, db)
+    elo_rating_b = _fetch_current_elo_rating(fighter_b_id, weight_class, db)
 
     X = _build_inference_vector(
         history_a,
