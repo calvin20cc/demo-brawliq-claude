@@ -91,6 +91,35 @@ function toNumber(value: string | number): number {
   return typeof value === "number" ? value : Number(value);
 }
 
+// Story 7.5 Task 5 (real-world verification): a fighter who has moved divisions should only
+// appear on their NEW division's ranked list, not linger on their old one too just because its
+// own activity window hasn't technically lapsed yet (e.g. a fighter who moved up a division 10
+// months ago, inside the 24-month window, would otherwise show up ranked in both). `distinct on
+// (fighter_id)` picks each fighter's single most-recently-fought pool league-wide — the real
+// "Meta UFC Rankings" system (launched June 2026) does the same: a fighter who has clearly moved
+// on doesn't linger on their old division's list. Reused by both getRankingsPage (the ranked list
+// and the division/chip population counts) and getFighterRatingSummary (so a fighter's own
+// profile page and the rankings page agree on which division is "theirs").
+function primaryRatingsCte(leagueId: string) {
+  return sql`
+    with primary_ratings as (
+      select distinct on (fr.fighter_id)
+        fr.fighter_id,
+        fr.rating,
+        fr.rated_fights,
+        fr.last_fought_at,
+        fr.weight_class,
+        f.slug,
+        f.full_name,
+        f.is_active
+      from fighter_ratings fr
+      inner join fighters f on f.id = fr.fighter_id
+      where fr.league_id = ${leagueId}
+      order by fr.fighter_id, fr.last_fought_at desc nulls last
+    )
+  `;
+}
+
 // ── Sitemap query ─────────────────────────────────────────────────────────────
 
 // One rankings URL per league (never per-fighter — the page's own rank order already
@@ -133,18 +162,18 @@ export async function getRankingsPage(
   // caller gave no `filters.weightClass`, picking which division to actually rank (Story 7.5
   // Decision 1: `fighter_ratings` is now one row per (fighter, weight_class), so "rank everyone
   // league-wide on one number" no longer has a single meaning — default to the division with the
-  // most eligible fighters, tie-broken alphabetically for determinism). `weight_class` is a
-  // direct column post-migration-0017 — no more lateral join to fighter_rating_history/fights.
+  // most eligible fighters, tie-broken alphabetically for determinism). Built on `primary_ratings`
+  // (not raw `fighter_ratings`) so a division-switcher's old, stale pool doesn't inflate their old
+  // division's count.
   const weightClassRows = (await db.execute(sql`
-    select fr.weight_class, count(*) as fighter_count
-    from fighter_ratings fr
-    inner join fighters f on f.id = fr.fighter_id
-    where fr.league_id = ${leagueRow.id}
-      and f.is_active = true
-      and fr.rated_fights >= ${MIN_RATED_FIGHTS}
-      and fr.last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
-    group by fr.weight_class
-    order by fr.weight_class
+    ${primaryRatingsCte(leagueRow.id)}
+    select weight_class, count(*) as fighter_count
+    from primary_ratings
+    where is_active = true
+      and rated_fights >= ${MIN_RATED_FIGHTS}
+      and last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
+    group by weight_class
+    order by weight_class
   `)) as unknown as WeightClassCountRow[];
 
   const weightClasses = weightClassRows.map((r) => r.weight_class);
@@ -163,24 +192,25 @@ export async function getRankingsPage(
   // AC1 needs — computing rank via `row_number()` over the full ordering serves double duty as
   // both the cursor and what's shown, rather than a separate (rating, fighterId) tuple cursor).
   // Always scoped to exactly one division (`selectedWeightClass`) — ranking across independently-
-  // seeded division pools isn't a meaningful single ordering (Story 7.5 Decision 1).
+  // seeded division pools isn't a meaningful single ordering (Story 7.5 Decision 1). Built on
+  // `primary_ratings`, so a fighter only shows up here if this IS their current division — not
+  // every division they happen to have a row in.
   const rows = (await db.execute(sql`
+    ${primaryRatingsCte(leagueRow.id)}
     select * from (
       select
-        fr.fighter_id,
-        fr.rating,
-        fr.last_fought_at,
-        f.slug,
-        f.full_name,
-        fr.weight_class,
-        row_number() over (order by fr.rating desc, fr.fighter_id asc) as rank
-      from fighter_ratings fr
-      inner join fighters f on f.id = fr.fighter_id
-      where fr.league_id = ${leagueRow.id}
-        and f.is_active = true
-        and fr.rated_fights >= ${MIN_RATED_FIGHTS}
-        and fr.last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
-        and fr.weight_class = ${selectedWeightClass}
+        fighter_id,
+        rating,
+        last_fought_at,
+        slug,
+        full_name,
+        weight_class,
+        row_number() over (order by rating desc, fighter_id asc) as rank
+      from primary_ratings
+      where is_active = true
+        and rated_fights >= ${MIN_RATED_FIGHTS}
+        and last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
+        and weight_class = ${selectedWeightClass}
     ) ranked
     where rank > ${cursorRank}
     order by rank
@@ -293,28 +323,17 @@ export async function getFighterRatingSummary(
   fighterId: string
 ): Promise<FighterRatingSummary | null> {
   // `fighter_ratings` is now one row per (fighter, weight_class) (Story 7.5, migration 0017), so
-  // a fighter can have several rows — `my_primary` picks each fighter's single most-recently-
-  // fought division (same "mrwc" semantic the old lateral join computed, now just the row with
-  // the latest `last_fought_at`, no join needed) and is reused both to resolve this fighter's own
-  // row and, for `overall_ahead`'s P4P comparison, to dedupe every *other* fighter down to one row
-  // each too — otherwise a fighter who has competed in multiple divisions would be counted once
-  // per division instead of once. `weight_class_ahead` deliberately does NOT dedupe: it compares
-  // against every row actually in this fighter's division, same scope as getRankingsPage.
+  // a fighter can have several rows — `primary_ratings` (shared with getRankingsPage) picks each
+  // fighter's single most-recently-fought division and is reused both to resolve this fighter's
+  // own row and, for both `overall_ahead` (P4P) and `weight_class_ahead`, to compare against every
+  // *other* fighter's own primary row too — otherwise a fighter who has moved divisions would
+  // either be double-counted (old P4P behavior) or linger on an old division's comparison set they
+  // have actually moved on from (the real-world gap Task 5 surfaced: a fighter who has moved up a
+  // division shouldn't still count as "in" their old one just because its own activity window
+  // technically hasn't lapsed).
   const rows = (await db.execute(sql`
-    with my_primary as (
-      select distinct on (fr.fighter_id)
-        fr.fighter_id,
-        fr.rating,
-        fr.rated_fights,
-        fr.weight_class,
-        fr.last_fought_at,
-        f.is_active
-      from fighter_ratings fr
-      inner join fighters f on f.id = fr.fighter_id
-      where fr.league_id = ${leagueId}
-      order by fr.fighter_id, fr.last_fought_at desc nulls last
-    ),
-    my as (
+    ${primaryRatingsCte(leagueId)}
+    , my as (
       select
         fighter_id,
         rating,
@@ -324,7 +343,7 @@ export async function getFighterRatingSummary(
           is_active
           and last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
         ) as eligible
-      from my_primary
+      from primary_ratings
       where fighter_id = ${fighterId}
     )
     select
@@ -333,21 +352,19 @@ export async function getFighterRatingSummary(
       my.weight_class,
       my.eligible,
       (
-        select count(*) from my_primary p2
+        select count(*) from primary_ratings p2
         where p2.is_active = true
           and p2.rated_fights >= ${MIN_RATED_FIGHTS}
           and p2.last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
           and (p2.rating > my.rating or (p2.rating = my.rating and p2.fighter_id < my.fighter_id))
       ) as overall_ahead,
       (
-        select count(*) from fighter_ratings fr2
-        inner join fighters f2 on f2.id = fr2.fighter_id
-        where fr2.league_id = ${leagueId}
-          and f2.is_active = true
-          and fr2.rated_fights >= ${MIN_RATED_FIGHTS}
-          and fr2.last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
-          and fr2.weight_class = my.weight_class
-          and (fr2.rating > my.rating or (fr2.rating = my.rating and fr2.fighter_id < my.fighter_id))
+        select count(*) from primary_ratings p2
+        where p2.is_active = true
+          and p2.rated_fights >= ${MIN_RATED_FIGHTS}
+          and p2.last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
+          and p2.weight_class = my.weight_class
+          and (p2.rating > my.rating or (p2.rating = my.rating and p2.fighter_id < my.fighter_id))
       ) as weight_class_ahead
     from my
   `)) as unknown as RatingSummaryRow[];

@@ -7,9 +7,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from ingest.elo import (
+    DECAY_ACCEL_RATE,
     DECAY_FLOOR_FRACTION,
     DECAY_GRACE_MONTHS,
-    DECAY_MONTHLY_RATE,
     DEFAULT_K,
     DIVISION_MOVE_DAMPING,
     FINISH_MULTIPLIER,
@@ -428,7 +428,7 @@ def test_rating_decays_toward_1500_after_the_grace_period() -> None:
     _, decayed = _real_compute_ratings(fights, as_of=as_of)
     a_decayed = next(r.rating for r in decayed if r.fighter_id == "a")
 
-    expected_fraction = 1.0 - DECAY_MONTHLY_RATE * months_over_grace
+    expected_fraction = 1.0 - DECAY_ACCEL_RATE * months_over_grace**2
     expected = INITIAL_RATING + expected_fraction * (a_raw - INITIAL_RATING)
     assert a_raw > INITIAL_RATING  # sanity
     assert INITIAL_RATING < a_decayed < a_raw

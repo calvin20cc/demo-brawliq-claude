@@ -241,8 +241,22 @@ describe("getRankingsPage", () => {
 
     await getRankingsPage("ufc", { weightClass: "Welterweight" });
     const queryChunks = (m.execute.mock.calls[1]![0] as { queryChunks: unknown[] }).queryChunks;
-    expect(sqlText(queryChunks)).toMatch(/and fr\.weight_class = /);
+    expect(sqlText(queryChunks)).toMatch(/and weight_class = /);
     expect(flattenChunks(queryChunks)).toContain("Welterweight");
+  });
+
+  it("ranks off primary_ratings (deduped to each fighter's current division), both queries", async () => {
+    // Story 7.5 Task 5: a fighter who has moved divisions must not linger on their old
+    // division's list just because its own activity window hasn't technically lapsed.
+    m.selectQueue.push([LEAGUE]);
+    setupExecute([], []);
+
+    await getRankingsPage("ufc", { weightClass: "Welterweight" });
+    for (const call of m.execute.mock.calls) {
+      const text = sqlText((call[0] as { queryChunks: unknown[] }).queryChunks);
+      expect(text).toMatch(/distinct on \(fr\.fighter_id\)/);
+      expect(text).toMatch(/from primary_ratings/);
+    }
   });
 
   it("defaults to the division with the most eligible fighters when no filter is given", async () => {
@@ -433,6 +447,15 @@ describe("getFighterRatingSummary", () => {
     const queryChunks = (m.execute.mock.calls[0]![0] as { queryChunks: unknown[] }).queryChunks;
     const chunks = flattenChunks(queryChunks);
     expect(chunks).toContain(MIN_RATED_FIGHTS);
+  });
+
+  it("resolves both ranks off the shared primary_ratings dedup, not raw fighter_ratings", async () => {
+    m.executeQueue.push([]);
+    await getFighterRatingSummary("league-1", "fighter-1");
+    const queryChunks = (m.execute.mock.calls[0]![0] as { queryChunks: unknown[] }).queryChunks;
+    const text = sqlText(queryChunks);
+    expect(text).toMatch(/distinct on \(fr\.fighter_id\)/);
+    expect(text).not.toMatch(/from fighter_ratings fr2/);
   });
 
   it("is not itself cached — callers own the cache boundary", async () => {

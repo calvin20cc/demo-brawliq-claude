@@ -35,7 +35,34 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-06-03
-last_updated: 2026-12-29  # story 7-5 Task 4 (update readers) done, in-progress overall
+last_updated: 2026-12-29  # story 7-5 Task 5 (real-world verification) done, in-progress overall
+# 2026-12-29: story 7-5 Task 5 (real-world verification) done. Ran the REAL shipped
+#   ingest.elo.compute_ratings() (not a reimplementation) against the same production export as
+#   Task 1, as of 2026-12-29, and checked AC5's named real cases (Brendan Allen/Du Plessis,
+#   Oliveira post-Lopes-loss). Both confirmed Task 1's own prediction -- Allen/Du Plessis is
+#   untouched by segmentation/decay (needs the still-unbuilt champion pin), Oliveira's loss
+#   correctly dropped his rating. Calvin then asked to compare the computed order against the
+#   real external "Meta UFC Rankings" -- the Elo-style system UFC itself launched with Meta in
+#   June 2026 -- which surfaced two real gaps via web research: (1) the real system's inactivity
+#   penalty accelerates after ~18 months rather than staying flat (ours was flat 2%/month after a
+#   12mo grace); (2) Islam Makhachev wrongly still topped our Lightweight rankings -- not from
+#   inactivity, but because he actually vacated the lightweight title and moved up to welterweight
+#   in Nov 2025 (confirmed via real MMA reporting), a case getRankingsPage had no rule for at all.
+#   Both gaps fixed, confirmed with Calvin via AskUserQuestion before implementing: decay
+#   re-tuned to an accelerating quadratic shape (DECAY_GRACE_MONTHS 12->18,
+#   DECAY_ACCEL_RATE=0.0035 replaces the flat DECAY_MONTHLY_RATE); a new primary_ratings CTE added
+#   to rankings.ts (getRankingsPage + getFighterRatingSummary) so a fighter only counts toward
+#   their single most-recently-fought division, not every division they have a stale row in --
+#   this fixed Makhachev, and incidentally proved itself against GSP too (his real last fight,
+#   Nov 2017 vs Bisping, was at Middleweight, not Welterweight -- the fix correctly tracks that).
+#   Explicitly NOT built: per-fight recency discounting (fights aging out after 5/10 years,
+#   independent of the fighter's own activity) -- logged as a follow-up, kept out of scope.
+#   All tests green: 25 elo tests, 129 ingest total, 35 rankings tests, full TS suite 1916/1917
+#   (1 pre-existing unrelated failure); ruff/mypy/tsc/eslint/prettier all clean. The live
+#   rankings-page/fighter-profile/comparison-tool click-through named in AC5 still needs an actual
+#   deploy (migration 0017 applied + a real ratings.py recompute) -- tracked as a pre-deploy gate
+#   per Calvin's decision, not a Task 5 blocker.
+# last_updated: 2026-12-29  # story 7-5 Task 4 (update readers) done, in-progress overall
 # 2026-12-29: story 7-5 Task 4 (update readers) done. app/lib/db/schema.ts's fighterRatings/
 #   fighterRatingHistory Drizzle definitions brought in line with migration 0017 (missed in Task
 #   2). rankings.ts's three functions all needed real fixes, not just plumbing, now that

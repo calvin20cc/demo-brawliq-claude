@@ -43,14 +43,25 @@ FINISH_MULTIPLIER = 1.2
 DIVISION_MOVE_DAMPING = 0.5
 
 # Story 7.5, Decision 3: a (fighter, weight_class) pool's rating is undisturbed for
-# this many months of inactivity in that pool, then drifts DECAY_MONTHLY_RATE of its
-# remaining distance from INITIAL_RATING back toward it per additional month,
-# floored so it never retains less than DECAY_FLOOR_FRACTION of that distance (a
-# long-idle former champion doesn't collapse to a replacement-level 1500). Chosen via
-# Task 1's backtest against real long-layoff fighters (Georges St-Pierre, Khabib
-# Nurmagomedov, Josh Barnett) — see the 7.5 story's "Task 1 — Backtest Results."
-DECAY_GRACE_MONTHS = 12.0
-DECAY_MONTHLY_RATE = 0.02
+# this many months of inactivity in that pool, then drifts back toward INITIAL_RATING
+# at an ACCELERATING pace the longer the layoff runs (DECAY_ACCEL_RATE times the
+# square of months past grace — not a flat rate; see below), floored so it never
+# retains less than DECAY_FLOOR_FRACTION of its distance from INITIAL_RATING (a
+# long-idle former champion doesn't collapse to a replacement-level 1500). Originally
+# a flat 2%/month after a 12-month grace (Task 1's backtest, against Georges
+# St-Pierre/Khabib Nurmagomedov/Josh Barnett); re-tuned in Task 5 after comparing
+# real cases against the UFC's own "Meta UFC Rankings" system (launched June 2026) —
+# press coverage of that system describes an inactivity penalty that "accelerates"
+# rather than stays flat, and an ~18-month grace period, though UFC has not published
+# its exact formula (see the 7.5 story's "Task 5 — Real-World Verification").
+DECAY_GRACE_MONTHS = 18.0
+
+# Quadratic coefficient: fraction lost = DECAY_ACCEL_RATE * (months past grace) ** 2.
+# Chosen so the floor is reached roughly 2 years past grace (a ~3.5-year total
+# layoff) — long enough that a fighter back from a bad injury isn't crushed early,
+# short enough that multi-year-retired fighters (GSP, Khabib — 10+ years inactive)
+# are floored many times over, same real cases Task 1 validated against.
+DECAY_ACCEL_RATE = 0.0035
 DECAY_FLOOR_FRACTION = 0.5
 
 
@@ -152,12 +163,14 @@ def _months_between(earlier: datetime, later: datetime) -> float:
 
 
 def _retained_fraction(months_inactive: float) -> float:
-    """Decision 3's shape: 1.0 (untouched) through the grace period, then linear
-    decay of the fraction retained, floored at `DECAY_FLOOR_FRACTION`."""
+    """Decision 3's shape: 1.0 (untouched) through the grace period, then
+    accelerating decay of the fraction retained (quadratic in months past grace),
+    floored at `DECAY_FLOOR_FRACTION`."""
     if months_inactive <= DECAY_GRACE_MONTHS:
         return 1.0
     months_over_grace = months_inactive - DECAY_GRACE_MONTHS
-    return max(DECAY_FLOOR_FRACTION, 1.0 - DECAY_MONTHLY_RATE * months_over_grace)
+    lost = DECAY_ACCEL_RATE * months_over_grace**2
+    return max(DECAY_FLOOR_FRACTION, 1.0 - lost)
 
 
 def _decay(rating: float, last_fought_at: datetime | None, at: datetime) -> float:

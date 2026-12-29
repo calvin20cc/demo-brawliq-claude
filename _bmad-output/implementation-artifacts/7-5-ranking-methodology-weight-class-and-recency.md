@@ -205,7 +205,87 @@ floored at 50% of peak distance from 1500.** Tried two alternatives (18mo grace/
 a more aggressive 6mo grace/3%/floor 0.4) — both move the same long-idle fighters in the same
 direction, just more gently or more sharply; 12/0.02/0.5 was the cleanest middle ground against
 the real cases above (meaningfully drops retired legends without fully erasing their career credit
-at the floor).
+at the floor). **Superseded by Task 5's retune, below** — Task 1's own constants shipped in Task 3,
+then got revisited once a real external benchmark became available.
+
+---
+
+## Task 5 — Real-World Verification (2026-12-29)
+
+Ran the REAL, shipped `ingest.elo.compute_ratings()` (not a reimplementation — unlike Task 1's
+`analyze.py`) against the same production export, as of 2026-12-29, and checked AC5's named real
+cases:
+
+**Brendan Allen vs. Dricus Du Plessis (Middleweight).** Allen still ranks above Du Plessis after
+segmentation + decay — confirms Task 1's finding exactly: both are single-division and active, so
+neither mechanic touches this case at all. Not a bug; this is why Decision 4 (champion pin) was
+reopened, and it's still unbuilt (Tasks 7–10) — the champion pin is the only thing that resolves
+this specific complaint.
+
+**Charles Oliveira post-Lopes-loss (Lightweight).** Confirmed his most recent fight (2026-12-12)
+was the real KO/TKO loss to Diego Lopes; his rating dropped accordingly (1687.7 → 1661.0) and he
+held #2 in the division.
+
+**External benchmark comparison (new this task).** Calvin asked to compare the computed order
+against the real **Meta UFC Rankings** — the Elo-style system the UFC itself launched with Meta in
+June 2026, replacing its media voting panel (`ufc.com/rankings`). This surfaced two real gaps:
+
+1. **Order flip**: the real rankings have Du Plessis above Allen (#2/#4 in various December
+   snapshots); ours has Allen above Du Plessis. Expected per the point above — this needs the
+   champion pin, not a constant change.
+2. **Divergent inactivity/loss handling**: the real system (per press coverage — UFC has not
+   published its exact formula) applies an *accelerating* inactivity penalty after roughly an
+   18-month grace period, not a flat rate; our engine's original Task 1/Task 3 constants
+   (12-month grace, flat 2%/month) decayed differently in shape. Separately, Islam Makhachev
+   doesn't appear in any current real Lightweight ranking at all — not because of inactivity, but
+   because he **vacated the lightweight title and moved up to welterweight**, beating Jack Della
+   Maddalena there in Nov 2025 (confirmed via web search against real MMA reporting) — a case our
+   engine's `getRankingsPage` had no rule for at all: a fighter who has moved divisions would
+   still show up on their *old* division's ranked list for as long as that old pool stayed inside
+   the 24-month activity window.
+
+**Resulting changes (both confirmed with Calvin via AskUserQuestion before implementing):**
+
+- **Decay re-tuned to an accelerating shape**: `DECAY_GRACE_MONTHS` raised from 12 to **18**;
+  the flat `DECAY_MONTHLY_RATE` constant replaced with `DECAY_ACCEL_RATE = 0.0035`, a quadratic
+  coefficient (`fraction lost = DECAY_ACCEL_RATE * (months past grace) ** 2`) chosen so the floor
+  is reached roughly 2 years past grace (~3.5-year total layoff) — long enough that an injury
+  layoff isn't crushed early, short enough that multi-year retirees (GSP, Khabib — 10+ years
+  inactive) are floored many times over, same validated cases from Task 1. `DECAY_FLOOR_FRACTION`
+  unchanged at 0.5.
+- **Division-exclusivity rule added to `getRankingsPage`/`getFighterRatingSummary`**
+  (`app/lib/db/queries/rankings.ts`): both now run every query off a new shared
+  `primary_ratings` CTE (`distinct on (fighter_id)`, picked by `last_fought_at desc`) so a
+  fighter only ever counts toward — and shows up ranked in — their single most-recently-fought
+  division, not every division they have a stale row in. This directly fixes the Makhachev case,
+  and `getFighterRatingSummary`'s `weight_class_ahead` subquery (previously deliberately
+  undeduped) now dedupes too, for the same reason.
+- **A bonus validation of the division-exclusivity fix, found while re-checking Task 1's own GSP
+  sanity case**: GSP no longer appears under Welterweight at all post-fix — not a bug. Verified
+  against the export: GSP's actual last fight (Nov 2017) was at **Middleweight**, against Michael
+  Bisping (the real UFC 217 title fight) — he moved up one division for a single fight before
+  retiring. The new rule correctly tracks Middleweight as his current/primary division instead of
+  leaving him parked in Welterweight, which is more historically accurate than the original Task 1
+  check assumed.
+
+**Explicitly NOT built this task** (Calvin's call, to keep this scoped as a retune rather than
+reopening Task 1 outright): per-fight recency discounting — the real system reportedly also
+discounts how much an individual fight contributes to a rating based on the fight's own age (less
+influence after 5 years, none after 10), independent of whether the fighter is still active. Our
+engine has no equivalent — once a fight is replayed into the sequential Elo chain, its effect is
+permanent; only end-of-career inactivity decays anything. Logged as a known limitation / candidate
+follow-up story, not implemented here.
+
+**Still outstanding, a pre-deploy gate rather than a Task 5 blocker**: the actual live
+rankings-page/fighter-profile/comparison-tool click-through named in AC5/Task 5 needs migration
+0017 applied to the real Supabase project and a real `ratings.py` recompute — neither has happened
+(no DB credentials in this session, and this work is still on `dev`, not merged to `main`). Task 5
+is being marked done on the basis of the real-data backtest + external benchmark comparison above;
+the live-UI check must happen before this ships to production.
+
+All tests green: 25 `test_elo.py` tests (ingest), 129 ingest tests total, 35 `rankings.test.ts`
+tests, full TS suite 1916/1917 (1 pre-existing unrelated failure), ruff/mypy/tsc/eslint/prettier
+all clean.
 
 ---
 
@@ -333,8 +413,13 @@ at the floor).
    `trackers.test.tsx` — confirmed via `git stash` to fail identically before this task's changes).
    `tsc --noEmit` and `eslint` clean on every file touched. Full ml-service suite: 171 pass; ruff
    and mypy clean (same 3 pre-existing, untouched mypy errors as before, confirmed via `git stash`).
-5. **Verify against AC5's real cases** end-to-end (rankings page, fighter profile, comparison
-   tool) before considering this done — not just unit-level engine tests.
+5. ~~**Verify against AC5's real cases**~~ **Done (2026-12-29)** — see "Task 5 — Real-World
+   Verification" above. Ran the real shipped engine against the production export, compared
+   against the real external "Meta UFC Rankings" benchmark, found and fixed two real gaps (decay
+   shape re-tuned to accelerate after an 18-month grace; a new division-exclusivity rule added to
+   `getRankingsPage`/`getFighterRatingSummary`). The live rankings-page/fighter-profile/
+   comparison-tool click-through still needs an actual deploy (migration 0017 applied + a real
+   `ratings.py` recompute) — tracked as a pre-deploy gate, not a Task 5 blocker.
 6. **Regression-test** the existing Story 7.1–7.4 test suites (elo engine, ratings persistence,
    predictor, rankings page) to confirm nothing silently broke for leagues/fighters this doesn't
    change.
@@ -384,4 +469,17 @@ at the floor).
   unrelated failure); full ml-service suite green; ruff/mypy/tsc/eslint all clean. **Still not
   exercised against real data** — same blocker as Tasks 2/3: the migration hasn't been applied to
   the real Supabase project from this session.
-- Tasks 5–10 not started.
+- **2026-12-29**: Task 5 (real-world verification) done — see "Task 5 — Real-World Verification"
+  above for the full writeup. Ran the real shipped engine against the production export; compared
+  against the real external Meta UFC Rankings benchmark (web research, not guessed); found and
+  fixed two gaps — decay re-tuned from flat 2%/month after 12mo grace to an accelerating quadratic
+  decay after an 18mo grace (`DECAY_ACCEL_RATE = 0.0035` replaces `DECAY_MONTHLY_RATE`), and a new
+  `primary_ratings` CTE added to `rankings.ts` so a fighter who has moved divisions only shows up
+  ranked in their current one. Both changes confirmed with Calvin via AskUserQuestion before
+  implementing. Explicitly did not build per-fight recency discounting (5yr/10yr fight-aging) —
+  logged as a known limitation/follow-up, kept out of scope to avoid re-opening Task 1 outright.
+  All tests green (25 elo tests, 129 ingest total, 35 rankings tests, 1916/1917 full TS suite with
+  1 pre-existing unrelated failure); ruff/mypy/tsc/eslint/prettier all clean. **Live-UI
+  click-through (rankings page/fighter profile/comparison tool) still needs an actual deploy** —
+  tracked as a pre-deploy gate per Calvin's decision, not re-opened as a Task 5 blocker.
+- Tasks 6–10 not started.
