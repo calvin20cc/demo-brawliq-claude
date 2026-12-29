@@ -35,7 +35,28 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-06-03
-# last_updated: 2026-12-29  # story 7-5 decided (backlog → ready-for-dev): both directions in scope
+# last_updated: 2026-12-29  # story 7-5: Decision 4 reopened (champion signal back in scope)
+# 2026-12-29: story 7-5, Decision 4 reopened. After seeing Task 1's backtest finding (below),
+#   Calvin reopened the champion/title-holder signal rather than accepting the Brendan Allen
+#   complaint as unresolved. Sourcing: a manual/curated `(league, weight_class)` → champion table,
+#   hand-updated on title changes — not a new scraper (titles change rarely), not heuristic
+#   inference from existing fields (no reliable title-fight signal exists today). Display: the
+#   champion is pinned to #1 in the rankings page regardless of rating (not just badge-marked),
+#   since that's what actually resolves the original complaint. Story file updated: Decision 4,
+#   AC6, Dev Notes (admin-page/audit pattern to follow), and 4 new tasks (7-10: migration, admin
+#   UI, rankings-page pin, fighter-profile badge).
+# 2026-12-29: story 7-5 Task 1 (backtest harness) done. Ran against a full production export
+#   (2,796 fighters, 9,038 fights); baseline replay matched fighter_rating_history exactly before
+#   layering candidates on top. Chosen constants: division-move damping fraction 0.5; decay grace
+#   12mo, drift 2%/mo, floor 50% of peak distance from 1500. IMPORTANT FINDING: neither candidate
+#   direction, even combined, resolves the original Brendan Allen complaint (he's single-division;
+#   both he and Du Plessis are active, so decay doesn't touch either) — that needs the
+#   champion/title-holder signal Decision 4 scoped OUT. Decay does clearly fix a different, cleaner
+#   case the backtest surfaced: long-retired legends (Georges St-Pierre, last fought 2017; Khabib
+#   Nurmagomedov) sitting above active contenders in segmented rankings purely because their rating
+#   never decays. Full writeup in the story file's "Task 1 — Backtest Results" section. Awaiting
+#   Calvin's call on how to proceed given the Allen finding before starting Task 2 (schema
+#   migration).
 # 2026-12-29: story 7-5 decided (backlog → ready-for-dev). Calvin answered all 4 Open Questions:
 #   (1) both candidate directions are in scope — per-weight-class segmentation AND recency/
 #   inactivity decay, not just one; (2) division moves use a damped carry-over of the old rating

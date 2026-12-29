@@ -110,8 +110,17 @@ who just beat them for the title") before picking one.
    chosen** — same as above, these are concrete-number questions for the backtest step, not
    something to guess and ship. Cross-check candidate numbers against a few known long-layoff
    returns before picking defaults.
-4. **Champion/title-holder signal → Out of scope.** Confirmed explicitly out of scope for this
-   story; no new story opened for it (can be raised later if still wanted).
+4. **Champion/title-holder signal → Reopened, now in scope (2026-12-29).** Originally scoped out;
+   reopened after Task 1's backtest showed segmentation + decay, even combined, do **not** resolve
+   the complaint that motivated this story (Brendan Allen outranking Dricus Du Plessis — see Task
+   1 Backtest Results above). Sourcing decision: a **manual/curated table** — one row per
+   `(league, weight_class)` naming the current champion, hand-updated when a title changes hands —
+   not a new scraper (titles change rarely; a scraper is disproportionate engineering for something
+   this infrequent) and not heuristic inference from existing fields (no reliable "is this a title
+   fight" signal exists today — `scheduled_rounds=5` also covers plenty of non-title main events).
+   Display decision: the champion is **pinned to #1** in their division's ranking list regardless
+   of numeric rating (not just badge-marked while rating-sorted) — this is what actually resolves
+   the original complaint by construction.
 
 **Carried-over open question:** the concrete damping fraction (point 2) and decay
 formula/grace-period/floor (point 3) are deliberately left as numbers-TBD-via-backtest rather than
@@ -140,7 +149,63 @@ guessed here — see Task 1 below.
    decay formula are backtested against the real cases named in Decisions 2–3 and spot-checked
    against Calvin's own read of whether the resulting order looks right (e.g., Brendan Allen vs.
    his division's actual champion; Oliveira post-Lopes-loss).
-6. No champion/title-holder UI treatment is introduced by this story (Decision 4).
+6. A `(league, weight_class)` → champion table exists, hand-maintained (no new scraper); the
+   rankings page pins the designated champion to #1 in their division regardless of numeric
+   rating, with a visible badge (Decision 4, reopened).
+
+---
+
+## Task 1 — Backtest Results (2026-12-29)
+
+Ran against a full export of production data: 2,796 fighters, 9,038 completed UFC fights,
+17,886 rating-history rows. The baseline replay (plain `elo.py`, reproduced standalone) matched
+every fighter's current `fighter_rating_history` exactly (0 fighters differed by >0.01) — the
+export and replay are trustworthy before layering the candidate changes on top.
+
+**⚠️ Important finding — please read before Task 2 starts.** Neither candidate direction, even
+combined, actually resolves the original **Brendan Allen** complaint. He's spent essentially his
+whole career at Middleweight (one token Catch Weight loss, one token Light Heavyweight win) — per-
+weight-class segmentation barely changes his number, since there's effectively nothing to segment.
+Under segmented + decayed ratings he's still **#1 in Middleweight, ahead of Dricus Du Plessis
+(#2)** — both are active (Allen last fought 2026-10-10, Du Plessis 2026-07-18), so decay doesn't
+touch either. This isn't a weight-class-mixing problem or a staleness problem; it's standard Elo
+valuing Allen's long active win streak over Du Plessis's title-level résumé, which only a
+champion/title-holder signal would fix — the exact idea **Decision 4 scoped out**.
+
+**Resolved same day:** Calvin reopened Decision 4 after seeing this finding — see Decisions above.
+The champion signal is now in scope: a hand-maintained `(league, weight_class)` → champion table
+(not a new scraper, not heuristic inference), with the champion pinned to #1 in the rankings page
+regardless of rating.
+
+The backtest did surface a different, cleaner validation case for **decay** that the original two
+complaints didn't: **Georges St-Pierre**, last fought 2017-11-04 (9+ years inactive), sat at
+**#4 in the Middleweight segmented ranking** (one career-ending win there, rating never decays)
+— ahead of genuinely active contenders Whittaker and Strickland. Decay (grace=12mo, rate=0.02/mo,
+floor=0.5) drops him to **#9**, below every actively-fighting Middleweight it should be below.
+Same pattern for **Khabib Nurmagomedov** in the Lightweight division (retired, previously sat at
+#2 ahead of Oliveira; decay correctly removes him from the top 10). **Charles Oliveira**, the
+story's other named complaint, settles at **#3 in Lightweight** (behind Makhachev and Tsarukyan)
+once retired legends are decayed out — a materially more defensible ranking than the un-decayed
+#4-behind-two-retirees picture, even though the single recent loss to Lopes barely moves him (as
+expected — 7.1's own K=32/1.2× finish multiplier was already known to do this).
+
+**Division-move damping** (Makhachev's 2025 move to Welterweight; GSP's single 2017 Middleweight
+title fight; Volkanovski's two Lightweight super-fight losses to Makhachev) behaved sensibly at
+every fraction tried (0.0/0.3/0.5/0.7/1.0) — the fraction wasn't strongly discriminated by this
+data, since most real moves in the dataset are 1–2 fights deep, not long division careers to
+calibrate against. **0.5 is the recommended default** (seeds a mover at roughly the midpoint
+between a fresh start and full credit) — revisit once more multi-fight division-change data
+accumulates. One design question from Candidate Direction 1 ("cross-division fights still have to
+update something") resolved itself under straightforward per-(fighter, weight_class) segmentation:
+each fight updates only its own declared division's pool, so Volkanovski's Featherweight rating
+stays completely untouched by his Lightweight super-fight losses — no extra rule was needed.
+
+**Recommended decay formula: grace period 12 months, 2%/month drift toward 1500 after that,
+floored at 50% of peak distance from 1500.** Tried two alternatives (18mo grace/1%/floor 0.6, and
+a more aggressive 6mo grace/3%/floor 0.4) — both move the same long-idle fighters in the same
+direction, just more gently or more sharply; 12/0.02/0.5 was the cleanest middle ground against
+the real cases above (meaningfully drops retired legends without fully erasing their career credit
+at the floor).
 
 ---
 
@@ -164,17 +229,25 @@ guessed here — see Task 1 below.
 - `_bmad-output/implementation-artifacts/7-1-elo-rating-engine-and-ratings-tables.md` — the
   original engine's Dev Notes/Open Questions, for why K=32 and the finish multiplier were chosen
   as they were (useful context for direction 2's formula work).
+- `app/admin/ingest/` (`page.tsx` + `IngestDashboardContent.tsx`) and `app/actions/adminIngest.ts`
+  — the existing admin-page/server-action pattern to follow for the new champion-management UI
+  (Decision 4, reopened); `app/lib/auth/admin.ts`/`adminClaims.ts` for role gating. For auditing:
+  `adminIngest.ts`'s own `audit()` helper inserts directly into the `auditLog` table
+  (`app/lib/db/schema.ts`) — setting a champion should write a row the same way, visible on
+  `/admin/audit` (Story 6.5) with no new viewer code needed.
+- `supabase/migrations/0000_naive_captain_cross.sql`'s `fights` table — confirms there is no
+  `is_title_fight` column or similar today (checked before deciding against heuristic inference).
 
 ---
 
 ## Tasks / Subtasks
 
-1. **Build an informal backtest harness** against real historical fight data (reusing whatever's
-   convenient from `packages/ingest/ingest/elo.py`'s own test fixtures or a throwaway script) to
-   choose concrete numbers for: the division-move damping fraction (Decision 2), and the decay
-   grace period / monthly rate / floor (Decision 3). Compare candidate values against the known
-   cases named in Decisions 2–3 (AC5). Output: a short written note of the chosen constants and why,
-   not just the numbers alone.
+1. ~~**Build an informal backtest harness**~~ **Done (2026-12-29)** — see "Task 1 — Backtest
+   Results" above. Chosen constants: division-move damping fraction **0.5**; decay grace period
+   **12 months**, drift **2%/month** toward 1500 after that, floored at **50%** of peak distance
+   from 1500. Flagged finding: neither direction resolves the original Brendan Allen complaint on
+   its own (decay does clearly fix a different real case — long-retired legends like GSP/Khabib
+   still ranking above actives) — this is why Decision 4 was reopened; see Tasks 7–10.
 2. **Schema migration**: add `weight_class` to the `fighter_ratings`/`fighter_rating_history` key
    (additive migration on top of `0016`). Update `IngestRepository`/`replace_ratings`
    (`packages/ingest/ingest/ratings.py`) accordingly.
@@ -191,6 +264,22 @@ guessed here — see Task 1 below.
 6. **Regression-test** the existing Story 7.1–7.4 test suites (elo engine, ratings persistence,
    predictor, rankings page) to confirm nothing silently broke for leagues/fighters this doesn't
    change.
+7. **Champion table migration** (Decision 4, reopened): a small additive migration — one table,
+   e.g. `division_champions(league_id, weight_class, fighter_id, updated_at, updated_by)`, unique
+   on `(league_id, weight_class)`. No change to `fighter_ratings`/history; this is a separate
+   signal, not a rating.
+8. **Champion admin UI**: a new `/admin/champions`-style page (follow `app/admin/ingest/`'s
+   page/content/server-action split) listing every `(league, weight_class)` with its current
+   champion (or "vacant") and a way to set/change it; gated the same way as the existing admin
+   pages (`app/lib/auth/admin.ts`). Writes an `auditLog` row per change (follow `adminIngest.ts`'s
+   `audit()` pattern) so it shows up on `/admin/audit` with no new viewer work.
+9. **Rankings page**: `getRankingsPage` (`app/lib/db/queries/rankings.ts`) joins the champion table
+   and pins the designated champion to rank #1 in their division's list regardless of numeric
+   rating (Decision 4), with a visible badge distinguishing them from the rating-sorted rest of the
+   list. Handle "vacant" (no row for that division) as a no-op — nobody pinned, list stays
+   rating-sorted as today.
+10. **Fighter profile**: show the same champion badge on a champion's own profile page, consistent
+    with the rankings page's treatment.
 
 ---
 
