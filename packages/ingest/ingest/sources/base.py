@@ -31,6 +31,14 @@ if (
     from ..db import IngestRepository
 
 
+# Bounded retry for a transient network failure mid-fetch (e.g. a connection reset
+# from ufcstats' anti-bot layer — the exact error docs/runbook/ingest-failure.md
+# already calls out as transient). 3 attempts total, short fixed backoff: enough to
+# ride out a one-off blip without turning a real outage into a 10-minute stall.
+_MAX_FETCH_ATTEMPTS = 3
+_RETRY_BACKOFF_SECONDS = (1.0, 3.0)
+
+
 @dataclass(frozen=True)
 class FetchTarget:
     """A single URL a source wants fetched, plus optional routing context.
@@ -121,7 +129,33 @@ class IngestSource(ABC):
         raise NotImplementedError(f"{type(self).__name__} does not implement process()")
 
     def _get(self, url: str) -> httpx.Response:
-        """GET ``url``, transparently clearing the anti-bot challenge if present."""
+        """GET ``url`` with bounded retry on a transient network failure.
+
+        Retries only ``httpx.TransportError`` (connection resets, timeouts, etc.) —
+        the exact failure shape ``docs/runbook/ingest-failure.md`` already documents as
+        transient and "usually fine to just re-run". A rejected/unsolvable challenge
+        (``ChallengeError``) or a real HTTP error status is not retried: those are not
+        transient, so retrying would just burn time before the run fails anyway.
+        """
+        last_exc: httpx.TransportError | None = None
+        for attempt in range(_MAX_FETCH_ATTEMPTS):
+            if attempt > 0:
+                self._log.info(
+                    "ingest_fetch_retry",
+                    url=url,
+                    attempt=attempt + 1,
+                    error=repr(last_exc),
+                )
+                time.sleep(_RETRY_BACKOFF_SECONDS[attempt - 1])
+            try:
+                return self._get_once(url)
+            except httpx.TransportError as exc:
+                last_exc = exc
+        assert last_exc is not None  # loop always returns or sets this
+        raise last_exc
+
+    def _get_once(self, url: str) -> httpx.Response:
+        """GET ``url`` once; transparently clears the anti-bot challenge if present."""
         self._rate_limiter.wait()
         response = self._http.get(url)
         if is_challenge(response.text):

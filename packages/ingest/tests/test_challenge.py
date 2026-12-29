@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from datetime import date
 
+import httpx
 import pytest
 from pytest_httpx import HTTPXMock
 
@@ -203,6 +204,54 @@ def test_unsolvable_challenge_raises(
             rate_limiter=RateLimiter(1000),
         )
         with pytest.raises(ChallengeError, match="still challenged"):
+            source.fetch_and_archive(FetchTarget(URL))
+    finally:
+        client.close()
+
+
+def test_transient_connect_error_is_retried(
+    httpx_mock: HTTPXMock, fake_storage: FakeStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Regression (2026-12-29): a mid-fetch "Connection reset by peer" aborted the
+    # whole run with 0 records (docs/runbook/ingest-failure.md already called this
+    # exact error shape transient) — a bounded in-process retry should ride it out.
+    monkeypatch.setattr("ingest.sources.base.time.sleep", lambda _seconds: None)
+    httpx_mock.add_exception(httpx.ConnectError("[Errno 104] Connection reset by peer"))
+    httpx_mock.add_response(url=URL, text="<html>real fight data</html>")
+
+    client = build_http_client("UA")
+    try:
+        source = ExampleSource(
+            http_client=client,
+            storage_client=fake_storage,
+            bucket="raw-scrapes",
+            rate_limiter=RateLimiter(1000),
+        )
+        doc = source.fetch_and_archive(FetchTarget(URL))
+    finally:
+        client.close()
+
+    assert "real fight data" in doc.html
+
+
+def test_transient_connect_error_gives_up_after_max_attempts(
+    httpx_mock: HTTPXMock, fake_storage: FakeStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("ingest.sources.base.time.sleep", lambda _seconds: None)
+    for _ in range(3):
+        httpx_mock.add_exception(
+            httpx.ConnectError("[Errno 104] Connection reset by peer")
+        )
+
+    client = build_http_client("UA")
+    try:
+        source = ExampleSource(
+            http_client=client,
+            storage_client=fake_storage,
+            bucket="raw-scrapes",
+            rate_limiter=RateLimiter(1000),
+        )
+        with pytest.raises(httpx.ConnectError):
             source.fetch_and_archive(FetchTarget(URL))
     finally:
         client.close()
