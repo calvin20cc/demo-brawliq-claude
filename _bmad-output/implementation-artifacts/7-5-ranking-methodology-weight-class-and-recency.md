@@ -1,6 +1,6 @@
 # Story 7.5: Ranking Methodology — Weight-Class Segmentation & Recency
 
-**Status:** in-progress
+**Status:** done
 **Epic:** 7 — Fighter Elo Ratings & Rankings (Growth, pulled forward)
 **Story Key:** 7-5-ranking-methodology-weight-class-and-recency
 

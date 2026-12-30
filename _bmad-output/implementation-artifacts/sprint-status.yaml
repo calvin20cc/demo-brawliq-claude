@@ -35,7 +35,23 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-06-03
-last_updated: 2026-12-30  # story 7-5 Task 10 (fighter profile champion badge) done, in-progress overall
+last_updated: 2026-12-30  # story 7-5 marked done -- migrations applied + live click-through verified
+# 2026-12-30: story 7-5 marked done (in-progress -> done). All 10 tasks complete (see per-task
+#   entries below). Migrations 0017 (fighter_ratings/fighter_rating_history weight_class) and 0018
+#   (division_champions) applied to the real Supabase project this session and verified directly
+#   against the live schema (columns, unique indexes, FKs, RLS policy, replace_fighter_ratings
+#   referencing weight_class) -- the standing "not yet applied" blocker on every prior task entry is
+#   now resolved. Also found and fixed a real gap along the way: 0018 had no entry in
+#   supabase/migrations/meta/_journal.json (every other migration has one, added by hand in this
+#   repo's workflow), so drizzle-kit migrate would have silently skipped it -- added the missing
+#   entry before migrating (commit 8467c7c). Live click-through done against the running dev server
+#   with real production-shaped data: rankings page (default + weight-class-filtered), fighter
+#   profile page, and the comparison tool all render correctly with zero console/page/HTTP errors.
+#   No champion is pinned in the real database yet, so every page correctly shows the verified
+#   vacant/no-op path (plain numeric ranks, no badge) -- this was the pre-deploy gate noted since
+#   Task 5; it is now cleared. The admin "set a champion" flow itself still hasn't been exercised
+#   end-to-end (needs a real admin-role login not available in this session) -- unit-tested only.
+# last_updated: 2026-12-30  # story 7-5 Task 10 (fighter profile champion badge) done, in-progress overall
 # 2026-12-30: story 7-5 Task 10 (fighter profile champion badge) done. getFighterRatingSummary
 #   (app/lib/db/queries/rankings.ts) gained isChampion: boolean, via a narrow division_champions
 #   existence check scoped to (leagueId, this fighter's own current weight_class, fighterId) -- run
@@ -451,7 +467,7 @@ development_status:
   7-2-rankings-page-at-league-rankings: done
   7-3-show-elo-on-fighter-and-fight-pages: done
   7-4-use-pre-fight-elo-as-an-ml-feature: done
-  7-5-ranking-methodology-weight-class-and-recency: in-progress
+  7-5-ranking-methodology-weight-class-and-recency: done
   epic-7-retrospective: optional
 
   # ============================================================
