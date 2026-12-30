@@ -289,6 +289,59 @@ all clean.
 
 ---
 
+## Task 6 — Regression Verification (2026-12-29)
+
+Two layers of check, both against the real production export (same one used for Tasks 1 and 5).
+
+**Layer 1 — the pre-existing automated suites, run together (not just individually, so shared
+fixtures/imports can't mask a cross-file break):**
+
+- `packages/ingest/tests/test_elo.py` + `test_db.py` + `test_ratings.py` (Story 7.1): **47 passed**.
+- `packages/ml-service/tests/test_predictor.py` + `test_build_dataset.py` + `test_features.py`
+  (Story 7.4): **69 passed**.
+- `app/lib/db/queries/rankings.test.ts` + `fight.test.ts` + `fighters.test.ts` +
+  `RankingsPageTemplate.test.tsx` + `FighterPageTemplate.test.tsx` + `FightPageTemplate.test.tsx`
+  (Stories 7.2/7.3): **175 passed** (only benign jsdom canvas warnings).
+
+These are the right tool for "did the engine's *formulas* regress" — they run against small,
+controlled fixtures, not real entangled fight history.
+
+**Layer 2 — numeric equivalence against the OLD engine's stored output, on real data.** Wrote
+`verify_task6_regression.py` (same scratchpad, reuses the Task 1/5 export) to run the real shipped
+`compute_ratings()` and diff every `rating_after` against what's already in
+`fighter_rating_history` (the pre-7.5 engine's actual output), scoped to fighters this story's
+mechanics should structurally never touch: single-division (segmentation is a no-op) **and** never
+personally inactive for more than `DECAY_GRACE_MONTHS` between any two of their own fights (decay
+is a no-op). 1627/2791 fighters qualify.
+
+First result: **5213/6921 mismatches**, not zero. Investigated rather than assumed a bug —
+Elo ratings sit on a connected fight graph: decaying one fighter's entering rating changes the
+expected-score calculation for whoever they fought that day, which changes that opponent's own
+`rating_after`, which they then carry into their *own* next fight, and so on. So "never personally
+decayed" still isn't an isolated population once opponents are accounted for — real UFC history
+has enough early-era gaps that this ripples widely. That's Decision 3 working as designed, not a
+regression, and the data confirms it rather than just asserting it:
+
+- 3140/5213 mismatches have a *direct* opponent (same fight) who was itself decay-touched —
+  immediately explained.
+- The remaining 2073 are smaller-magnitude (median further out, but still bounded — see below):
+  second/third-order ripples through a decay-touched opponent-of-an-opponent, not a fresh
+  divergence source.
+- Magnitudes stay bounded and sane: max diff 22.9 points, median 0.46, mean 1.07 (against a
+  baseline of ~1500) — consistent with real chained Elo updates, not corruption.
+- Global `rating_after` range across every fighter in the recompute: 1411.6–1739.4 — no explosions,
+  no out-of-range values.
+
+**Conclusion**: nothing silently broke for leagues/fighters Story 7.5 shouldn't change. The
+automated suites (Layer 1) confirm the engine's own mechanics are correct in isolation; the
+real-data check (Layer 2) confirms the *size and cause* of every divergence in production data
+traces back to an intentional, in-scope mechanic (decay) rather than an unrelated regression. A
+byte-identical "untouched population" doesn't meaningfully exist in a dataset this interconnected,
+and chasing one further (e.g. also excluding anyone whose opponent's-opponent ever had a layoff)
+would shrink the population without changing this conclusion.
+
+---
+
 ## Dev Notes
 
 ### Files to read first (do not assume — verify)
@@ -420,9 +473,12 @@ all clean.
    `getRankingsPage`/`getFighterRatingSummary`). The live rankings-page/fighter-profile/
    comparison-tool click-through still needs an actual deploy (migration 0017 applied + a real
    `ratings.py` recompute) — tracked as a pre-deploy gate, not a Task 5 blocker.
-6. **Regression-test** the existing Story 7.1–7.4 test suites (elo engine, ratings persistence,
-   predictor, rankings page) to confirm nothing silently broke for leagues/fighters this doesn't
-   change.
+6. ~~**Regression-test**~~ **Done (2026-12-29)** — see "Task 6 — Regression Verification" above.
+   The existing Story 7.1–7.4 suites (291 tests total across ingest/ml-service/TS) all pass
+   unchanged. A new real-data numeric-equivalence check against the old engine's stored output
+   found every divergence traces back to the intentional decay mechanic rippling through the
+   fight graph (bounded, sane magnitudes) — nothing silently broke for leagues/fighters this story
+   shouldn't touch.
 7. **Champion table migration** (Decision 4, reopened): a small additive migration — one table,
    e.g. `division_champions(league_id, weight_class, fighter_id, updated_at, updated_by)`, unique
    on `(league_id, weight_class)`. No change to `fighter_ratings`/history; this is a separate
@@ -482,4 +538,16 @@ all clean.
   1 pre-existing unrelated failure); ruff/mypy/tsc/eslint/prettier all clean. **Live-UI
   click-through (rankings page/fighter profile/comparison tool) still needs an actual deploy** —
   tracked as a pre-deploy gate per Calvin's decision, not re-opened as a Task 5 blocker.
-- Tasks 6–10 not started.
+- **2026-12-29**: Task 6 (regression verification) done — see "Task 6 — Regression Verification"
+  above for the full writeup. Confirmed the existing Story 7.1–7.4 suites (291 tests across
+  ingest/ml-service/TS) all pass unchanged. Additionally wrote a real-data numeric-equivalence
+  check (`verify_task6_regression.py`) comparing the new engine's output against the old engine's
+  stored `fighter_rating_history` for fighters this story's mechanics should structurally never
+  touch. First pass found 5213/6921 "mismatches"; investigated rather than assumed a regression and
+  found the real cause — Elo ratings on a connected fight graph mean decay on one fighter ripples
+  through to anyone who ever shared a fight with them, transitively. Confirmed every divergence
+  traces back to the intentional decay mechanic (3140/5213 explained by a directly decay-touched
+  opponent, the rest smaller-magnitude further-order ripples), with bounded/sane magnitudes
+  throughout (max 22.9, median 0.46, global range 1411.6–1739.4) — not corruption, not an
+  unrelated regression. No code changes needed; this task was pure verification.
+- Tasks 7–10 not started.

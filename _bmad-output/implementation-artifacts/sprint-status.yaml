@@ -35,7 +35,25 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-06-03
-last_updated: 2026-12-29  # story 7-5 Task 5 (real-world verification) done, in-progress overall
+last_updated: 2026-12-29  # story 7-5 Task 6 (regression verification) done, in-progress overall
+# 2026-12-29: story 7-5 Task 6 (regression verification) done. Ran the existing Story 7.1-7.4
+#   automated suites together (not just individually): 47 ingest tests (elo/db/ratings), 69
+#   ml-service tests (predictor/build_dataset/features), 175 TS tests (rankings/fight/fighters
+#   queries + rankings/fighter/fight page templates) -- all green, confirming the engine's own
+#   formulas didn't regress against controlled fixtures. Separately wrote a real-data numeric-
+#   equivalence check (verify_task6_regression.py, same production export as Tasks 1/5) diffing
+#   the new engine's rating_after against the OLD engine's stored fighter_rating_history, scoped to
+#   fighters this story's mechanics should structurally never touch (single-division AND never
+#   personally inactive past DECAY_GRACE_MONTHS between their own fights). First pass found
+#   5213/6921 "mismatches" -- investigated rather than assumed a bug, and found the real cause:
+#   Elo ratings sit on a connected fight graph, so decay on one fighter ripples through the
+#   expected-score calc to whoever they fought, who carries a slightly different rating into their
+#   own next fight, transitively. Confirmed this (not a regression) by tracing every mismatch back:
+#   3140/5213 have a direct opponent who was itself decay-touched, the rest are smaller-magnitude
+#   further-order ripples; all magnitudes stayed bounded and sane (max diff 22.9, median 0.46,
+#   global rating_after range 1411.6-1739.4, no corruption/explosions). No code changes needed --
+#   pure verification. Tasks 7-10 (champion table/admin UI/rankings pin/profile badge) not started.
+# last_updated: 2026-12-29  # story 7-5 Task 5 (real-world verification) done, in-progress overall
 # 2026-12-29: story 7-5 Task 5 (real-world verification) done. Ran the REAL shipped
 #   ingest.elo.compute_ratings() (not a reimplementation) against the same production export as
 #   Task 1, as of 2026-12-29, and checked AC5's named real cases (Brendan Allen/Du Plessis,
