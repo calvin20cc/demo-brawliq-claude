@@ -35,7 +35,87 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-06-03
-last_updated: 2026-12-29  # story 7-5 Task 6 (regression verification) done, in-progress overall
+last_updated: 2026-12-30  # story 7-5 Task 10 (fighter profile champion badge) done, in-progress overall
+# 2026-12-30: story 7-5 Task 10 (fighter profile champion badge) done. getFighterRatingSummary
+#   (app/lib/db/queries/rankings.ts) gained isChampion: boolean, via a narrow division_champions
+#   existence check scoped to (leagueId, this fighter's own current weight_class, fighterId) -- run
+#   in parallel (Promise.all) with the existing rating-history select, not sequentially. Unlike
+#   Task 9's rankings-page lookup this needs no fighter_ratings join or ungating: the function has
+#   already passed the MIN_RATED_FIGHTS gate by this point, so it's a plain existence check, not an
+#   eligibility override. Lookup is skipped entirely when weight_class is null rather than querying
+#   with a null division. FighterPageTemplate.tsx's Hero section shows the same bordered Crown icon
+#   + "Champion" text badge next to the fighter's name as the rankings page row uses (icon and word
+#   together, never color alone); omitted when unrated (rating === null) since an unrated fighter
+#   can never legitimately hold a pin. 3 new rankings.test.ts tests, 1 updated fighters.test.ts
+#   test, 4 new FighterPageTemplate.test.tsx tests; full TS suite 1971/1972 (1 pre-existing
+#   unrelated trackers.test.tsx failure); tsc/eslint/prettier all clean. This closes out Story 7.5's
+#   task list (Tasks 1-10 all done). Not yet exercised against real data -- same standing blocker as
+#   every task since 2 (migrations 0017/0018 not applied, no DB credentials this session); the live
+#   rankings-page/fighter-profile/comparison-tool click-through remains the pre-deploy gate ahead of
+#   merging dev to main.
+# last_updated: 2026-12-30  # story 7-5 Task 9 (rankings page champion pin) done, in-progress overall
+# 2026-12-30: story 7-5 Task 9 (rankings page champion pin) done. getRankingsPage
+#   (app/lib/db/queries/rankings.ts) now joins division_champions, deliberately UNGATED -- not
+#   filtered by is_active/rated_fights/the activity window the rating-ordered query still applies
+#   -- since a pin means a human already confirmed this fighter holds the belt, overriding every
+#   automatic eligibility signal, not just the rating number (Decision 4's whole point). If the
+#   champion has no fighter_ratings row for this exact division (a data-entry edge case Task 8's
+#   own validation doesn't rule out), the INNER JOIN returns nothing and it's treated the same as
+#   vacant -- never fabricated numbers. The champion's fighter_id is excluded from the
+#   rating-ordered pool via a conditional SQL fragment (empty when vacant -- avoids binding a
+#   possibly-NULL param against a uuid column) and row_number() is offset by +1 when pinned, +0
+#   (no-op) when vacant, so cursor pagination stays consistent across pages; the champion is
+#   prepended at rank 1 in JS on the first page only. RankedFighter gained isChampion: boolean;
+#   RankingsPageTemplate.tsx shows a gold "C" + Crown icon + "Champion" text badge (icon and word
+#   together, never color alone, matching AdminJobStatus's existing posture). Vacant verified as a
+#   byte-identical no-op: every pre-existing rankings.test.ts test now mocks an explicit vacant
+#   champion lookup and still produces its original expected output unchanged. 4 new query tests +
+#   2 new template tests, all passing; full TS suite 1964/1965 (1 pre-existing unrelated failure);
+#   tsc/eslint/prettier clean. getFighterRatingSummary deliberately untouched (fighter's own
+#   profile-page champion badge is Task 10's job). Not yet exercised against real data -- same
+#   standing blocker as every task since 2 (migrations not applied, no DB credentials this
+#   session).
+# last_updated: 2026-12-30  # story 7-5 Task 8 (champion admin UI) done, in-progress overall
+# 2026-12-30: story 7-5 Task 8 (champion admin UI) done. New /admin/champions page, mirroring
+#   app/admin/ingest/'s page/content/server-action split exactly. Query layer
+#   (app/lib/db/queries/champions.ts): getChampionsDashboard() lists every (league, weight_class)
+#   with rated fighters paired with its division_champions row or null (vacant); 5 write-path
+#   helpers (findLeagueBySlug/divisionExists/findFighterInLeague/upsertDivisionChampion/
+#   removeDivisionChampion) kept here so the action's test can mock them like adminIngest.ts mocks
+#   getIngestDashboard, not raw Drizzle chains. Server actions
+#   (app/actions/adminChampions.ts): setDivisionChampion/clearDivisionChampion, bound server-side
+#   from the dashboard's own rows but re-validated against real data regardless (weightClass must
+#   have an actual fighter_ratings row, the slug must resolve to a real fighter in that league) --
+#   upserts on migration 0018's composite unique index, revalidates the "ratings" tag (not yet read
+#   by any cached query -- Task 9's job -- but wired up now rather than left as a gap), audits via
+#   audit_log (admin.champion.set/admin.champion.cleared) following adminIngest.ts's audit()
+#   pattern -- no new /admin/audit viewer work needed. A no-op clear of an already-vacant division
+#   skips both revalidate and audit. "A way to set/change it" was read to include vacating --
+#   ClearChampionButton directly matches Task 5's own motivating example (Makhachev vacating the
+#   lightweight title), not scope creep. UI uses a plain server-validated text input for the
+#   fighter slug (same posture as CachePurgeForm's free-text box), not a new autocomplete
+#   component. AdminHome.tsx linked. 43 new/changed tests, all passing; full TS suite 1958/1959 (1
+#   pre-existing unrelated failure); tsc/eslint/prettier clean. No reader code on the public
+#   rankings page or fighter profile yet (Tasks 9-10). Not yet exercised against real data -- same
+#   standing blocker as every task since 2 (migrations not applied, no DB credentials this
+#   session).
+# last_updated: 2026-12-29  # story 7-5 Task 7 (champion table migration) done, in-progress overall
+# 2026-12-29: story 7-5 Task 7 (champion table migration) done. New additive migration
+#   supabase/migrations/0018_division_champions.sql: division_champions(league_id, weight_class,
+#   fighter_id, updated_by) + base columns, unique on (league_id, weight_class) -- one champion per
+#   division but NOT unique on fighter_id alone (a real fighter can hold belts in two divisions
+#   simultaneously, "champ-champ"). "Vacant" modeled as no row, not a nullable fighter_id, so
+#   Task 9's rankings-page query can treat "no match" as a plain no-op. Deliberately omits
+#   data_source (AR8) -- not ingest-derived, only ever admin-written (Task 8); league_id is kept
+#   regardless since a champion is still league-scoped. updated_by has no FK, matching
+#   audit_log.actor_id's existing convention. RLS/grants mirror fighter_ratings' posture exactly
+#   (public-read policy + REVOKE ALL FROM anon/authenticated, since both the Task 9 read and Task 8
+#   write go through server-side Drizzle). app/lib/db/schema.ts updated in the SAME change (Task 4
+#   had to fix a prior migration that initially missed this). 6 new schema.test.ts tests (all 25
+#   pass); full TS suite 1921/1922 (1 pre-existing unrelated failure); tsc/eslint/prettier clean.
+#   Schema-only, as scoped -- no reader/writer code yet (Tasks 8-10). Migration not yet applied to
+#   the real Supabase project -- same standing blocker as 0017 (no DB credentials this session).
+# last_updated: 2026-12-29  # story 7-5 Task 6 (regression verification) done, in-progress overall
 # 2026-12-29: story 7-5 Task 6 (regression verification) done. Ran the existing Story 7.1-7.4
 #   automated suites together (not just individually): 47 ingest tests (elo/db/ratings), 69
 #   ml-service tests (predictor/build_dataset/features), 175 TS tests (rankings/fight/fighters
