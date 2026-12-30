@@ -35,7 +35,22 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-06-03
-last_updated: 2026-12-30  # epic-7 marked done -- all 5 stories (7-1..7-5) now done
+last_updated: 2026-12-30  # stories 6-4/6-5/6-6 and epic-6 marked done after /code-review
+# 2026-12-30: stories 6-4, 6-5, 6-6 moved review -> done after running /code-review (medium) on each
+#   one's implementing commit. 6-4 (922e5fc, Sentry service tag): no findings, small/low-risk diff.
+#   6-5 (aac3b76, /admin/audit viewer): 3 nits, all fixed -- CSV formula injection in the export
+#   (auditCsv.ts now prefixes a leading =/+/-/@ cell with an apostrophe), a filter dropdown that
+#   could silently show "Any" for a value missing from the live DISTINCT list (AuditFilterBar.tsx's
+#   new withCurrent() helper), and a missing test for an unparseable cursor timestamp (the
+#   production guard already existed). 6 new tests; full suite 1979/1980 (1 pre-existing unrelated
+#   trackers.test.tsx failure). 6-6 (284b1ab, runbook docs): no findings, pure documentation, every
+#   factual/technical claim spot-checked against the actual code was accurate. See each story file's
+#   own "### Code Review" section for the full writeup. epic-6 flipped to done alongside them -- all
+#   6 stories (6-1 through 6-6) are now done; epic-6-retrospective stays optional. Two caveats carried
+#   forward as documented, accepted limitations (not done blockers): 6-4's actual Sentry alert
+#   rule/Slack integration still needs Calvin's manual dashboard/OAuth step, and 6-6's AC7 ("reviewed
+#   against a real incident") can't be satisfied until a real incident occurs.
+# last_updated: 2026-12-30  # epic-7 marked done -- all 5 stories (7-1..7-5) now done
 # 2026-12-30: epic-7 marked done (in-progress -> done). All 5 stories (7-1 through 7-5) are now
 #   done; epic-7-retrospective remains optional/not required for the epic-done transition per this
 #   file's own status definitions above.
@@ -456,13 +471,13 @@ development_status:
   epic-5-retrospective: optional
 
   # Epic 6: Admin Operations & Audit Log
-  epic-6: in-progress
+  epic-6: done
   6-1-admin-role-assignment-middleware-gating: done
   6-2-build-admin-ingest-dashboard-with-adminjobstatus: done
   6-3-implement-manual-re-run-selective-cache-purge-actions: done
-  6-4-wire-sentry-slack-alerting: review
-  6-5-build-admin-audit-log-viewer: review
-  6-6-author-operational-runbook-documentation: review
+  6-4-wire-sentry-slack-alerting: done
+  6-5-build-admin-audit-log-viewer: done
+  6-6-author-operational-runbook-documentation: done
   epic-6-retrospective: optional
 
   # Epic 7: Fighter Elo Ratings & Rankings (Growth, pulled forward)

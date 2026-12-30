@@ -1,6 +1,6 @@
 # Story 6.4: Wire Sentry → Slack Alerting
 
-Status: review
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -156,6 +156,16 @@ None.
   alert rule(s) per `docs/alerting.md`'s exact walkthrough, and confirm a real test notification
   lands in `#brawliq-alerts`. Until that happens, no ingest failure will actually page anyone,
   despite every other part of this story being complete.
+
+### Code Review (medium, post-implementation)
+
+No findings. The diff is small and low-risk — a `service` Sentry tag (`set_tag`/`initialScope.tags`)
+added at every existing capture/init site, no new capture call sites, no behavior change beyond the
+tag itself. Reviewed across correctness/security/test-coverage/simplification; nothing to patch.
+
+Task 3 (Sentry alert rule + Slack integration, Calvin's manual dashboard/OAuth step) remains
+explicitly not done, as noted above — the story is marked done on the code it's possible to ship;
+that manual step is tracked separately, same posture as 6.3's Task 7b before Calvin supplied a PAT.
 
 ### File List
 

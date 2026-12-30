@@ -1,6 +1,6 @@
 # Story 6.5: Build /admin/audit Log Viewer
 
-Status: review
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -167,6 +167,25 @@ None.
   real database (every verification above is `npm test`/`next build`, not a browser session) — no
   story this session has had Calvin do that for a *new* page before code review, consistent with
   6.2/6.3's own "browser check NOT done" notes at this same stage.
+
+### Code Review (medium, post-implementation)
+
+Three nits, all fixed:
+1. **CSV formula injection** (`auditCsv.ts`): a cell starting with `=`, `+`, `-`, or `@` was exported
+   as-is, which Excel/Sheets reads as a formula when the CSV is opened there. Fixed: such cells get a
+   leading apostrophe before RFC 4180 quoting, forcing text interpretation without changing the
+   visible value. 4 new tests.
+2. **Stale filter dropdown** (`AuditFilterBar.tsx`): the actorRole/action/targetTable `<select>`s
+   only rendered options from the live DISTINCT query, so a filter value still in the URL but no
+   longer in that list (a renamed/retired action) silently rendered as "Any" even though the query
+   layer was still applying it server-side. Fixed with a `withCurrent()` helper that keeps the
+   active value in the options list regardless. 2 new tests.
+3. **Missing test coverage** (`auditLog.test.ts`): the cursor-validation path had a test for an
+   invalid id but none for an unparseable timestamp. The production guard (`Number.isNaN` check)
+   already existed and needed no change; added the missing test.
+
+Full gate re-run after fixes: typecheck/lint/prettier clean, 1979/1980 tests passing (same
+pre-existing unrelated `trackers.test.tsx` failure).
 
 ### File List
 

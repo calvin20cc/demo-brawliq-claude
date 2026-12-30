@@ -1,6 +1,6 @@
 # Story 6.6: Author Operational Runbook Documentation
 
-Status: review
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -153,6 +153,19 @@ None.
   Markdown file; every internal cross-link across the four new runbooks plus `docs/alerting.md` was
   grepped and confirmed to resolve to a real file (not eyeballed). No `npm test`/`typecheck`/`lint`/
   `next build` needed — no code changed.
+
+### Code Review (medium, post-implementation)
+
+No findings. Pure-documentation commit, zero code changes. Every factual/technical claim
+spot-checked against the actual codebase was accurate: `RUNNING_MAX_MINUTES`/`STALE_AFTER_HOURS`
+(`app/lib/ingest/status.ts`), `RERUN_COOLDOWN_MINUTES`/`RERUN_ACTION` (`app/lib/ingest/rerun.ts`),
+`predict_upcoming.py`'s swallowed-exception gap (the one real gap this story documents), `KNOWN_TAGS`
+(`app/lib/ingest/cachePurge.ts`), the `audit_admin_role_change()` trigger and `revoke_admin(uuid)`
+signature, `requireAdminAction()`/`requireAdminStrict()`, and every cross-linked doc path all
+resolve correctly. No inverted logic, no broken links, no misstated constants.
+
+AC7 (reviewed against a real incident) and AC5/Task 5a (Calvin's manual Sentry-dashboard edit)
+remain explicitly not done, as noted above — neither can be satisfied by code review.
 
 ### File List
 
