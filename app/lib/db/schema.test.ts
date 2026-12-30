@@ -31,6 +31,7 @@ const EXPECTED_TABLES = [
   "modelCalibration",
   "fighterRatingHistory",
   "fighterRatings",
+  "divisionChampions",
   "users",
   "follows",
   "dataExportRequests",
@@ -122,6 +123,59 @@ describe("db schema", () => {
     it("fighter_rating_history has a not-null weight_class", () => {
       const cols = getTableColumns(schema.fighterRatingHistory);
       expect(cols.weightClass.notNull).toBe(true);
+    });
+  });
+
+  describe("division champions (Story 7.5 Task 7)", () => {
+    it("has league_id but deliberately NOT data_source (not ingest-derived, unlike fact tables)", () => {
+      const names = columnNames(schema.divisionChampions);
+      expect(names).toContain("league_id");
+      expect(names).not.toContain("data_source");
+    });
+
+    it("is unique on (league_id, weight_class), not on fighter_id alone (champ-champ)", () => {
+      const { indexes } = getTableConfig(schema.divisionChampions);
+      const byName = Object.fromEntries(indexes.map((i) => [i.config.name, i.config]));
+      const unique = byName["idx_division_champions_league_id_weight_class"];
+      expect(unique?.unique).toBe(true);
+      expect(unique?.columns.map((c: unknown) => (c as { name: string }).name)).toEqual([
+        "league_id",
+        "weight_class",
+      ]);
+      expect(indexes.some((i) => i.config.unique && i.config.name?.includes("fighter_id"))).toBe(
+        false
+      );
+    });
+
+    it("has a (non-unique) fighter_id index for the reverse champion-badge lookup", () => {
+      const { indexes } = getTableConfig(schema.divisionChampions);
+      const byFighter = indexes.find((i) => i.config.name === "idx_division_champions_fighter_id");
+      expect(byFighter?.config.unique).toBe(false);
+    });
+
+    it("references leagues and fighters, and has a not-null fighter_id (vacant = no row)", () => {
+      const { foreignKeys } = getTableConfig(schema.divisionChampions);
+      expect(
+        foreignKeys
+          .find((f) => f.reference().columns.some((c) => c.name === "league_id"))
+          ?.reference().foreignTable
+      ).toBe(schema.leagues);
+      expect(
+        foreignKeys
+          .find((f) => f.reference().columns.some((c) => c.name === "fighter_id"))
+          ?.reference().foreignTable
+      ).toBe(schema.fighters);
+      const cols = getTableColumns(schema.divisionChampions);
+      expect(cols.fighterId.notNull).toBe(true);
+    });
+
+    it("updated_by is a plain nullable uuid with no foreign key (matches audit_log.actor_id)", () => {
+      const { foreignKeys } = getTableConfig(schema.divisionChampions);
+      expect(
+        foreignKeys.some((f) => f.reference().columns.some((c) => c.name === "updated_by"))
+      ).toBe(false);
+      const cols = getTableColumns(schema.divisionChampions);
+      expect(cols.updatedBy.notNull).toBe(false);
     });
   });
 

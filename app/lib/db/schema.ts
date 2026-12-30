@@ -324,6 +324,32 @@ export const fighterRatings = pgTable(
   (t) => [uniqueIndex("idx_fighter_ratings_fighter_id_weight_class").on(t.fighterId, t.weightClass)]
 );
 
+// One row per (league, weight_class) that currently HAS a champion (migration 0018, Story 7.5
+// Task 7). Hand-maintained by an admin (Task 8), not ingest-derived — deliberately carries no
+// `data_source` (see the migration's comment for why) — and read by the rankings page (Task 9) to
+// pin whoever holds the row to rank #1 regardless of their numeric rating. "Vacant" is modeled as
+// no row for that (league, weight_class), not a nullable fighterId.
+export const divisionChampions = pgTable(
+  "division_champions",
+  {
+    ...baseColumns,
+    leagueId: uuid("league_id")
+      .notNull()
+      .references(() => leagues.id),
+    weightClass: text("weight_class").notNull(),
+    fighterId: uuid("fighter_id")
+      .notNull()
+      .references(() => fighters.id),
+    // No FK, matching auditLog.actorId's convention — this is who last set the champion, not a
+    // referential-integrity requirement.
+    updatedBy: uuid("updated_by"),
+  },
+  (t) => [
+    uniqueIndex("idx_division_champions_league_id_weight_class").on(t.leagueId, t.weightClass),
+    index("idx_division_champions_fighter_id").on(t.fighterId),
+  ]
+);
+
 // Columns per AR9. `timestamp` is the event time; created_at/updated_at satisfy AC#3.
 export const auditLog = pgTable("audit_log", {
   ...baseColumns,
