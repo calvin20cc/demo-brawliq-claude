@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { Search } from "lucide-react";
@@ -22,8 +23,12 @@ export function TopNav({ authSlot }: TopNavProps = {}) {
           aria-label="Main navigation"
           className="mx-auto grid h-14 max-w-screen-xl grid-cols-[1fr_auto_1fr] items-center gap-4 px-4"
         >
-          {/* Left: wordmark */}
-          <Link href="/" className="font-display font-bold text-brand-gold text-h3 leading-none">
+          {/* Left: mark + wordmark */}
+          <Link
+            href="/"
+            className="flex items-center gap-2 font-display font-bold text-brand-gold text-h3 leading-none"
+          >
+            <Image src="/assets/logo-mark.png" alt="" width={24} height={24} priority />
             BrawlIQ
           </Link>
 

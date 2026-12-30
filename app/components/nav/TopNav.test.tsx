@@ -60,6 +60,13 @@ describe("TopNav", () => {
       expect(link).toBeInTheDocument();
       expect(link).toHaveAttribute("href", "/");
     });
+
+    it("renders the logo mark as decorative (empty alt) since the visible text already names the brand", () => {
+      render(<TopNav />);
+      const link = screen.getByRole("link", { name: /^brawliq$/i });
+      const img = link.querySelector("img");
+      expect(img).toHaveAttribute("alt", "");
+    });
   });
 
   describe("search trigger", () => {
