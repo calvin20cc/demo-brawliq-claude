@@ -43,13 +43,14 @@ describe("AdminHome", () => {
     expect(screen.getByRole("heading", { name: "Admin" })).toBeInTheDocument();
   });
 
-  it("links to the ingest dashboard, cache purge, and audit log pages", async () => {
+  it("links to the ingest dashboard, cache purge, audit log, and champions pages", async () => {
     render(await AdminHome());
     const links = screen.getAllByRole("link");
     expect(links.map((l) => l.getAttribute("href"))).toEqual([
       "/admin/ingest",
       "/admin/cache",
       "/admin/audit",
+      "/admin/champions",
     ]);
   });
 });

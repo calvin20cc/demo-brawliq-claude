@@ -43,6 +43,12 @@ export async function AdminHome() {
             Audit log
           </Link>
         </li>
+        <li>
+          <Link href="/admin/champions" className="text-brand-gold underline underline-offset-2">
+            Champions
+          </Link>{" "}
+          (set or clear a division&apos;s champion)
+        </li>
       </ul>
     </section>
   );
