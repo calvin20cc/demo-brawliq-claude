@@ -35,7 +35,11 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 
 generated: 2026-06-03
-last_updated: 2026-12-30  # story 7-5 marked done -- migrations applied + live click-through verified
+last_updated: 2026-12-30  # epic-7 marked done -- all 5 stories (7-1..7-5) now done
+# 2026-12-30: epic-7 marked done (in-progress -> done). All 5 stories (7-1 through 7-5) are now
+#   done; epic-7-retrospective remains optional/not required for the epic-done transition per this
+#   file's own status definitions above.
+# last_updated: 2026-12-30  # story 7-5 marked done -- migrations applied + live click-through verified
 # 2026-12-30: story 7-5 marked done (in-progress -> done). All 10 tasks complete (see per-task
 #   entries below). Migrations 0017 (fighter_ratings/fighter_rating_history weight_class) and 0018
 #   (division_champions) applied to the real Supabase project this session and verified directly
@@ -462,7 +466,7 @@ development_status:
   epic-6-retrospective: optional
 
   # Epic 7: Fighter Elo Ratings & Rankings (Growth, pulled forward)
-  epic-7: in-progress
+  epic-7: done
   7-1-elo-rating-engine-and-ratings-tables: done
   7-2-rankings-page-at-league-rankings: done
   7-3-show-elo-on-fighter-and-fight-pages: done
