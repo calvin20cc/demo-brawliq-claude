@@ -43,6 +43,18 @@ describe("AuditFilterBar", () => {
     expect(screen.getByLabelText("From")).toHaveValue("2026-12-01");
   });
 
+  it("keeps a current filter value selected even when it is missing from the live distinct list", () => {
+    setup({ action: "admin.cache.purge.v1" }); // not in the `actions` list passed to setup()
+    const select = screen.getByLabelText("Action") as HTMLSelectElement;
+    expect(select).toHaveValue("admin.cache.purge.v1");
+    expect(screen.getByRole("option", { name: "admin.cache.purge.v1" })).toBeInTheDocument();
+  });
+
+  it("does not duplicate a current filter value that is already in the distinct list", () => {
+    setup({ actorRole: "admin" });
+    expect(screen.getAllByRole("option", { name: "admin" })).toHaveLength(1);
+  });
+
   it("has a Clear link pointing at the unfiltered page", () => {
     setup();
     expect(screen.getByRole("link", { name: "Clear" })).toHaveAttribute("href", "/admin/audit");

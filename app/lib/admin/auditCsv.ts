@@ -30,7 +30,11 @@ function cellValue(v: unknown): string {
 
 function csvCell(raw: unknown): string {
   const value = cellValue(raw);
-  return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  // Formula-injection guard: a cell starting with =, +, -, or @ is read as a formula by
+  // Excel/Sheets when this CSV is opened there. A leading apostrophe forces text
+  // interpretation without changing the visible value.
+  const safe = /^[=+\-@]/.test(value) ? `'${value}` : value;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 export function toAuditCsv(rows: AuditLogEntry[]): string {

@@ -138,6 +138,14 @@ describe("getAuditLogPage", () => {
     expect(whereCalls).toEqual([undefined]);
   });
 
+  it("ignores a cursor with an unparseable timestamp instead of passing it to the query", async () => {
+    mockSelectQueue.push([]);
+    await getAuditLogPage({
+      cursor: { timestamp: "garbage", id: "22222222-2222-2222-2222-222222222222" },
+    });
+    expect(whereCalls).toEqual([undefined]);
+  });
+
   it("treats dateFrom/dateTo as an inclusive whole-day UTC range", async () => {
     mockSelectQueue.push([]);
     await getAuditLogPage({ dateFrom: "2026-12-01", dateTo: "2026-12-01" });

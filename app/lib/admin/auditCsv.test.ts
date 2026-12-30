@@ -68,6 +68,29 @@ describe("toAuditCsv", () => {
     expect(csv).toContain('"a\nb"');
   });
 
+  it("prefixes a value starting with = with an apostrophe to defuse formula injection", () => {
+    const csv = toAuditCsv([entry({ action: "=cmd|'/c calc'!A1" })]);
+    const row = csv.split("\r\n")[1];
+    expect(row).toContain("'=cmd|'/c calc'!A1");
+  });
+
+  it.each([["+1"], ["-1"], ["@SUM(A1)"]])(
+    "prefixes a value starting with %s with an apostrophe",
+    (value) => {
+      const csv = toAuditCsv([entry({ action: value })]);
+      const row = csv.split("\r\n")[1];
+      expect(row.startsWith(`${entry().id},${entry().timestamp.toISOString()},`)).toBe(true);
+      expect(row).toContain(`'${value}`);
+    }
+  );
+
+  it("does not prefix a value that merely contains = elsewhere", () => {
+    const csv = toAuditCsv([entry({ action: "a=b" })]);
+    const row = csv.split("\r\n")[1];
+    expect(row).toContain("a=b");
+    expect(row).not.toContain("'a=b");
+  });
+
   it("ends the output with a trailing CRLF and no extra blank rows", () => {
     const csv = toAuditCsv([entry()]);
     expect(csv.endsWith("\r\n")).toBe(true);

@@ -11,6 +11,14 @@ import Link from "next/link";
 const FIELD = "border-border bg-bg text-text rounded border px-2 py-1.5 text-sm";
 const LABEL = "text-text-muted text-xs";
 
+// The dropdown options come from a live DISTINCT query (Story 6.5), which can lag the filter
+// actually in effect — a renamed/retired action still in the URL, or a value the query missed.
+// Keep the current value in the list even when the distinct query no longer has it, so the
+// dropdown never silently renders "Any" while the filter is still applied server-side.
+function withCurrent(values: string[], current: string): string[] {
+  return current && !values.includes(current) ? [...values, current] : values;
+}
+
 export interface AuditFilterBarProps {
   actorId: string;
   actorRole: string;
@@ -59,7 +67,7 @@ export function AuditFilterBar({
         </label>
         <select id="audit-actorRole" name="actorRole" defaultValue={actorRole} className={FIELD}>
           <option value="">Any</option>
-          {actorRoles.map((r) => (
+          {withCurrent(actorRoles, actorRole).map((r) => (
             <option key={r} value={r}>
               {r}
             </option>
@@ -73,7 +81,7 @@ export function AuditFilterBar({
         </label>
         <select id="audit-action" name="action" defaultValue={action} className={FIELD}>
           <option value="">Any</option>
-          {actions.map((a) => (
+          {withCurrent(actions, action).map((a) => (
             <option key={a} value={a}>
               {a}
             </option>
@@ -92,7 +100,7 @@ export function AuditFilterBar({
           className={FIELD}
         >
           <option value="">Any</option>
-          {targetTables.map((t) => (
+          {withCurrent(targetTables, targetTable).map((t) => (
             <option key={t} value={t}>
               {t}
             </option>
