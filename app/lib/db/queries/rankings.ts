@@ -4,7 +4,15 @@ import { cacheLife, cacheTag } from "next/cache";
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 
 import { db } from "@/app/lib/db/client";
-import { fighterRatingHistory, fighterRatings, fights, leagues } from "@/app/lib/db/schema";
+import {
+  divisionChampions,
+  fighterRatingHistory,
+  fighterRatings,
+  // Aliased: this file's own `fighters` is the final RankedFighter[] output array.
+  fighters as fightersTable,
+  fights,
+  leagues,
+} from "@/app/lib/db/schema";
 
 // ── Constants (Story 7.2, Open Question 1) ───────────────────────────────────
 
@@ -43,6 +51,9 @@ export interface RankedFighter {
   lastFoughtAt: Date | null;
   /** Weight class of this fighter's most recent *rated* fight; null if undetermined. */
   weightClass: string | null;
+  /** Pinned via `division_champions` (Story 7.5, Decision 4/Task 9) — always rank 1, regardless
+   *  of numeric rating, and excluded from the rating-ordered ranks 2+ below. */
+  isChampion: boolean;
 }
 
 export interface RankingsFilters {
@@ -188,13 +199,60 @@ export async function getRankingsPage(
     return { fighters: [], nextCursor: null, weightClasses: [], selectedWeightClass: null };
   }
 
+  // Story 7.5, Decision 4/Task 9: the designated champion (if any) for this exact division,
+  // looked up ungated — deliberately NOT filtered by is_active/rated_fights/the activity window,
+  // the same gates the rating-ordered query below applies. A pin means a human has already
+  // confirmed this fighter holds the belt; those gates exist only to approximate that, and this
+  // overrides them outright, same spirit as "regardless of numeric rating". Requires an actual
+  // `fighter_ratings` row for THIS (league, weight_class) — an admin-set champion with no such row
+  // (a data-entry mistake; Task 8's own validation only checks the DIVISION has rated fighters,
+  // not that THIS fighter is one of them) is treated the same as vacant rather than shown with
+  // fabricated numbers.
+  const [championRow] = await db
+    .select({
+      fighterId: fighterRatings.fighterId,
+      slug: fightersTable.slug,
+      fullName: fightersTable.fullName,
+      rating: fighterRatings.rating,
+      lastFoughtAt: fighterRatings.lastFoughtAt,
+    })
+    .from(divisionChampions)
+    .innerJoin(
+      fighterRatings,
+      and(
+        eq(fighterRatings.fighterId, divisionChampions.fighterId),
+        eq(fighterRatings.leagueId, divisionChampions.leagueId),
+        eq(fighterRatings.weightClass, divisionChampions.weightClass)
+      )
+    )
+    .innerJoin(fightersTable, eq(fightersTable.id, divisionChampions.fighterId))
+    .where(
+      and(
+        eq(divisionChampions.leagueId, leagueRow.id),
+        eq(divisionChampions.weightClass, selectedWeightClass)
+      )
+    )
+    .limit(1);
+
+  // The champion is excluded from the rating-ordered pool below and pinned at rank 1 instead
+  // (vacant ⇒ championOffset 0 and an empty exclude clause ⇒ byte-identical to pre-Task-9
+  // behavior, the required no-op). A separate fragment (rather than binding a possibly-NULL
+  // `championRow?.fighterId` directly into `IS DISTINCT FROM`) sidesteps any driver/pooler
+  // ambiguity inferring an unbound NULL parameter's type against a uuid column.
+  const championOffset = championRow ? 1 : 0;
+  const excludeChampionClause = championRow
+    ? sql`and fighter_id != ${championRow.fighterId}`
+    : sql``;
+
   // Ranked, filtered candidate set, keyset-paginated by absolute rank (also the display value
   // AC1 needs — computing rank via `row_number()` over the full ordering serves double duty as
   // both the cursor and what's shown, rather than a separate (rating, fighterId) tuple cursor).
   // Always scoped to exactly one division (`selectedWeightClass`) — ranking across independently-
   // seeded division pools isn't a meaningful single ordering (Story 7.5 Decision 1). Built on
   // `primary_ratings`, so a fighter only shows up here if this IS their current division — not
-  // every division they happen to have a row in.
+  // every division they happen to have a row in. `rank` is offset by `championOffset` so the
+  // pinned champion (prepended in JS below, only on the first page) always reads as rank 1 and
+  // the cursor stays consistent across pages regardless of whether this page includes them.
   const rows = (await db.execute(sql`
     ${primaryRatingsCte(leagueRow.id)}
     select * from (
@@ -205,12 +263,13 @@ export async function getRankingsPage(
         slug,
         full_name,
         weight_class,
-        row_number() over (order by rating desc, fighter_id asc) as rank
+        row_number() over (order by rating desc, fighter_id asc) + ${championOffset} as rank
       from primary_ratings
       where is_active = true
         and rated_fights >= ${MIN_RATED_FIGHTS}
         and last_fought_at >= now() - (${ACTIVITY_WINDOW_DAYS} || ' days')::interval
         and weight_class = ${selectedWeightClass}
+        ${excludeChampionClause}
     ) ranked
     where rank > ${cursorRank}
     order by rank
@@ -230,6 +289,7 @@ export async function getRankingsPage(
   //    code review; they previously used an always-false
   //    `method.toLowerCase().includes("draw")` check).
   const fighterIds = pageRows.map((r) => r.fighter_id);
+  if (championRow) fighterIds.push(championRow.fighterId);
   const recordByFighter = new Map<string, RankedFighterRecord>(
     fighterIds.map((id) => [id, { wins: 0, losses: 0, draws: 0 }])
   );
@@ -270,7 +330,25 @@ export async function getRankingsPage(
     record: recordByFighter.get(row.fighter_id) ?? { wins: 0, losses: 0, draws: 0 },
     lastFoughtAt: toDate(row.last_fought_at),
     weightClass: row.weight_class,
+    isChampion: false,
   }));
+
+  // Prepended once, on the first page only (the champion is excluded from `rows` above, so
+  // repeating this on later pages would duplicate them — `cursorRank === 0` is exactly "the first
+  // page" per the cursor convention this function already uses).
+  if (championRow && cursorRank === 0) {
+    fighters.unshift({
+      rank: 1,
+      fighterId: championRow.fighterId,
+      slug: championRow.slug,
+      fullName: championRow.fullName,
+      rating: championRow.rating,
+      record: recordByFighter.get(championRow.fighterId) ?? { wins: 0, losses: 0, draws: 0 },
+      lastFoughtAt: toDate(championRow.lastFoughtAt),
+      weightClass: selectedWeightClass,
+      isChampion: true,
+    });
+  }
 
   return {
     fighters,
@@ -299,6 +377,10 @@ export interface FighterRatingSummary {
   weightClassRank: number | null;
   /** Chronological rating-after-each-fight trajectory, oldest first. */
   history: RatingHistoryPoint[];
+  /** Pinned via `division_champions` for this fighter's own weight class (Story 7.5, Decision
+   *  4/Task 10) — same ungated pin getRankingsPage shows; mirrored here for the fighter's own
+   *  profile page. */
+  isChampion: boolean;
 }
 
 interface RatingSummaryRow {
@@ -372,11 +454,26 @@ export async function getFighterRatingSummary(
   const [row] = rows;
   if (!row || row.rated_fights < MIN_RATED_FIGHTS) return null;
 
-  const historyRows = await db
-    .select({ ratedAt: fighterRatingHistory.ratedAt, rating: fighterRatingHistory.ratingAfter })
-    .from(fighterRatingHistory)
-    .where(eq(fighterRatingHistory.fighterId, fighterId))
-    .orderBy(asc(fighterRatingHistory.ratedAt));
+  const [historyRows, [championRow]] = await Promise.all([
+    db
+      .select({ ratedAt: fighterRatingHistory.ratedAt, rating: fighterRatingHistory.ratingAfter })
+      .from(fighterRatingHistory)
+      .where(eq(fighterRatingHistory.fighterId, fighterId))
+      .orderBy(asc(fighterRatingHistory.ratedAt)),
+    row.weight_class
+      ? db
+          .select({ fighterId: divisionChampions.fighterId })
+          .from(divisionChampions)
+          .where(
+            and(
+              eq(divisionChampions.leagueId, leagueId),
+              eq(divisionChampions.weightClass, row.weight_class),
+              eq(divisionChampions.fighterId, fighterId)
+            )
+          )
+          .limit(1)
+      : Promise.resolve([]),
+  ]);
 
   return {
     rating: toNumber(row.rating),
@@ -385,6 +482,7 @@ export async function getFighterRatingSummary(
     overallRank: row.eligible ? toNumber(row.overall_ahead) + 1 : null,
     weightClassRank: row.eligible ? toNumber(row.weight_class_ahead) + 1 : null,
     history: historyRows,
+    isChampion: Boolean(championRow),
   };
 }
 

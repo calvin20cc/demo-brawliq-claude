@@ -279,6 +279,7 @@ describe("getFighterPageData", () => {
       },
     ]);
     mockSelectQueue.push([{ ratedAt: new Date("2025-01-01"), rating: 1620 }]); // history
+    mockSelectQueue.push([]); // champion lookup: not champion
     const result = await getFighterPageData("ufc", "ilia-topuria");
     expect(result!.rating).toEqual({
       rating: 1620,
@@ -287,6 +288,7 @@ describe("getFighterPageData", () => {
       overallRank: 3,
       weightClassRank: 1,
       history: [{ ratedAt: new Date("2025-01-01"), rating: 1620 }],
+      isChampion: false,
     });
   });
 

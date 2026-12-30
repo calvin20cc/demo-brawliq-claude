@@ -109,6 +109,7 @@ const RATED_SUMMARY: FighterRatingSummary = {
     { ratedAt: new Date("2025-06-01"), rating: 1560 },
     { ratedAt: new Date("2025-11-01"), rating: 1620.4 },
   ],
+  isChampion: false,
 };
 
 const MOCK_DATA: FighterPageData = {
@@ -210,6 +211,40 @@ describe("FighterPageTemplate", () => {
 
   it("has no axe accessibility violations", async () => {
     const { container } = render(<FighterPageTemplate data={MOCK_DATA} league="ufc" />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe("champion badge (Story 7.5, Decision 4/Task 10)", () => {
+  it("shows the Champion badge in the hero when isChampion is true", () => {
+    const championData: FighterPageData = {
+      ...MOCK_DATA,
+      rating: { ...RATED_SUMMARY, isChampion: true },
+    };
+    render(<FighterPageTemplate data={championData} league="ufc" />);
+    const hero = screen.getByRole("region", { name: /fighter profile/i });
+    expect(within(hero).getByText("Champion")).toBeInTheDocument();
+  });
+
+  it("does not show the Champion badge when isChampion is false", () => {
+    render(<FighterPageTemplate data={MOCK_DATA} league="ufc" />);
+    const hero = screen.getByRole("region", { name: /fighter profile/i });
+    expect(within(hero).queryByText("Champion")).not.toBeInTheDocument();
+  });
+
+  it("does not show the Champion badge when unrated (rating is null)", () => {
+    const unrated: FighterPageData = { ...MOCK_DATA, rating: null };
+    render(<FighterPageTemplate data={unrated} league="ufc" />);
+    const hero = screen.getByRole("region", { name: /fighter profile/i });
+    expect(within(hero).queryByText("Champion")).not.toBeInTheDocument();
+  });
+
+  it("has no axe accessibility violations when the Champion badge is shown", async () => {
+    const championData: FighterPageData = {
+      ...MOCK_DATA,
+      rating: { ...RATED_SUMMARY, isChampion: true },
+    };
+    const { container } = render(<FighterPageTemplate data={championData} league="ufc" />);
     expect(await axe(container)).toHaveNoViolations();
   });
 });

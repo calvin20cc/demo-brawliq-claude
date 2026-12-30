@@ -18,6 +18,7 @@ function makeSelectChain(data: unknown[]) {
   const p = Promise.resolve(data);
   const chain: Record<string, unknown> = {
     from: vi.fn(() => chain),
+    innerJoin: vi.fn(() => chain),
     where: vi.fn(() => chain),
     limit: vi.fn(() => chain),
     orderBy: vi.fn(() => chain),
@@ -125,6 +126,7 @@ describe("getRankingsPage", () => {
 
   it("returns ranked fighters with rank/rating/weightClass and an empty record when no fights match", async () => {
     m.selectQueue.push([LEAGUE]);
+    m.selectQueue.push([]); // champion lookup: vacant
     setupExecute([makeWeightClassCountRow()], [makeRankRow()]);
     m.selectQueue.push([]); // fights select
 
@@ -141,12 +143,14 @@ describe("getRankingsPage", () => {
         record: { wins: 0, losses: 0, draws: 0 },
         lastFoughtAt: new Date("2026-06-01"),
         weightClass: "Lightweight",
+        isChampion: false,
       },
     ]);
   });
 
   it("skips the fights query entirely when the ranked page is empty", async () => {
     m.selectQueue.push([LEAGUE]);
+    m.selectQueue.push([]); // champion lookup: vacant
     setupExecute([makeWeightClassCountRow()], []);
 
     const result = await getRankingsPage("ufc", {});
@@ -172,6 +176,7 @@ describe("getRankingsPage", () => {
 
   it("sets nextCursor to the last row's rank when PAGE_SIZE + 1 rows come back, and trims to PAGE_SIZE", async () => {
     m.selectQueue.push([LEAGUE]);
+    m.selectQueue.push([]); // champion lookup: vacant
     const rows = Array.from({ length: PAGE_SIZE + 1 }, (_, i) =>
       makeRankRow({ rank: i + 1, fighter_id: `fighter-${i + 1}`, slug: `fighter-${i + 1}` })
     );
@@ -185,6 +190,7 @@ describe("getRankingsPage", () => {
 
   it("returns nextCursor null when PAGE_SIZE or fewer rows come back", async () => {
     m.selectQueue.push([LEAGUE]);
+    m.selectQueue.push([]); // champion lookup: vacant
     setupExecute([makeWeightClassCountRow()], [makeRankRow()]);
     m.selectQueue.push([]);
 
@@ -194,6 +200,7 @@ describe("getRankingsPage", () => {
 
   it("counts a win, a loss, and a decision draw correctly, skipping opponents outside the ranked page", async () => {
     m.selectQueue.push([LEAGUE]);
+    m.selectQueue.push([]); // champion lookup: vacant
     setupExecute(
       [makeWeightClassCountRow()],
       [
@@ -237,6 +244,7 @@ describe("getRankingsPage", () => {
 
   it("scopes the ranked query to the given weight-class filter", async () => {
     m.selectQueue.push([LEAGUE]);
+    m.selectQueue.push([]); // champion lookup: vacant
     setupExecute([], []);
 
     await getRankingsPage("ufc", { weightClass: "Welterweight" });
@@ -249,6 +257,7 @@ describe("getRankingsPage", () => {
     // Story 7.5 Task 5: a fighter who has moved divisions must not linger on their old
     // division's list just because its own activity window hasn't technically lapsed.
     m.selectQueue.push([LEAGUE]);
+    m.selectQueue.push([]); // champion lookup: vacant
     setupExecute([], []);
 
     await getRankingsPage("ufc", { weightClass: "Welterweight" });
@@ -261,6 +270,7 @@ describe("getRankingsPage", () => {
 
   it("defaults to the division with the most eligible fighters when no filter is given", async () => {
     m.selectQueue.push([LEAGUE]);
+    m.selectQueue.push([]); // champion lookup: vacant
     setupExecute(
       [
         { weight_class: "Lightweight", fighter_count: 2 },
@@ -276,6 +286,7 @@ describe("getRankingsPage", () => {
 
   it("tie-breaks the default division alphabetically when fighter counts are equal", async () => {
     m.selectQueue.push([LEAGUE]);
+    m.selectQueue.push([]); // champion lookup: vacant
     // already alphabetically ordered, same as the real `order by fr.weight_class` clause
     setupExecute(
       [
@@ -292,6 +303,7 @@ describe("getRankingsPage", () => {
 
   it("filters on MIN_RATED_FIGHTS", async () => {
     m.selectQueue.push([LEAGUE]);
+    m.selectQueue.push([]); // champion lookup: vacant
     setupExecute([makeWeightClassCountRow()], []);
 
     await getRankingsPage("ufc", {});
@@ -301,6 +313,7 @@ describe("getRankingsPage", () => {
 
   it("falls back to the first page for a non-numeric cursor instead of passing NaN through", async () => {
     m.selectQueue.push([LEAGUE]);
+    m.selectQueue.push([]); // champion lookup: vacant
     setupExecute([makeWeightClassCountRow()], []);
 
     await getRankingsPage("ufc", { cursor: "not-a-number" });
@@ -312,6 +325,7 @@ describe("getRankingsPage", () => {
 
   it("falls back to the first page for a negative cursor", async () => {
     m.selectQueue.push([LEAGUE]);
+    m.selectQueue.push([]); // champion lookup: vacant
     setupExecute([makeWeightClassCountRow()], []);
 
     await getRankingsPage("ufc", { cursor: "-5" });
@@ -323,6 +337,7 @@ describe("getRankingsPage", () => {
 
   it("passes a valid numeric cursor straight through", async () => {
     m.selectQueue.push([LEAGUE]);
+    m.selectQueue.push([]); // champion lookup: vacant
     setupExecute([makeWeightClassCountRow()], []);
 
     await getRankingsPage("ufc", { cursor: "12" });
@@ -332,6 +347,7 @@ describe("getRankingsPage", () => {
 
   it("returns the distinct weight classes from the weight-class query, independent of the selected one", async () => {
     m.selectQueue.push([LEAGUE]);
+    m.selectQueue.push([]); // champion lookup: vacant
     setupExecute(
       [
         { weight_class: "Lightweight", fighter_count: 1 },
@@ -346,6 +362,7 @@ describe("getRankingsPage", () => {
 
   it("converts string rating/rank values from the driver to numbers", async () => {
     m.selectQueue.push([LEAGUE]);
+    m.selectQueue.push([]); // champion lookup: vacant
     setupExecute([makeWeightClassCountRow()], [makeRankRow({ rank: "3", rating: "1550.5" })]);
     m.selectQueue.push([]);
 
@@ -356,11 +373,96 @@ describe("getRankingsPage", () => {
 
   it("returns null lastFoughtAt when the driver sends null", async () => {
     m.selectQueue.push([LEAGUE]);
+    m.selectQueue.push([]); // champion lookup: vacant
     setupExecute([makeWeightClassCountRow()], [makeRankRow({ last_fought_at: null })]);
     m.selectQueue.push([]);
 
     const result = await getRankingsPage("ufc", {});
     expect(result!.fighters[0]!.lastFoughtAt).toBeNull();
+  });
+
+  describe("champion pin (Story 7.5, Decision 4/Task 9)", () => {
+    function makeChampionRow(over: Record<string, unknown> = {}) {
+      return {
+        fighterId: "champ-1",
+        slug: "champ-one",
+        fullName: "Champ One",
+        rating: 1700,
+        lastFoughtAt: new Date("2026-05-01"),
+        ...over,
+      };
+    }
+
+    it("pins the champion at rank 1, ahead of the rating-ordered rest, and includes their record", async () => {
+      m.selectQueue.push([LEAGUE]);
+      m.selectQueue.push([makeChampionRow()]); // champion lookup: pinned
+      setupExecute([makeWeightClassCountRow()], [makeRankRow({ rank: 2 })]);
+      m.selectQueue.push([
+        // champion beats the #2 fighter — both should have their record reflect it
+        makeFight({ winnerId: "champ-1", fighterAId: "champ-1", fighterBId: "fighter-1" }),
+      ]);
+
+      const result = await getRankingsPage("ufc", {});
+      expect(result!.fighters).toEqual([
+        {
+          rank: 1,
+          fighterId: "champ-1",
+          slug: "champ-one",
+          fullName: "Champ One",
+          rating: 1700,
+          record: { wins: 1, losses: 0, draws: 0 },
+          lastFoughtAt: new Date("2026-05-01"),
+          weightClass: "Lightweight",
+          isChampion: true,
+        },
+        {
+          rank: 2,
+          fighterId: "fighter-1",
+          slug: "fighter-one",
+          fullName: "Fighter One",
+          rating: 1600,
+          record: { wins: 0, losses: 1, draws: 0 },
+          lastFoughtAt: new Date("2026-06-01"),
+          weightClass: "Lightweight",
+          isChampion: false,
+        },
+      ]);
+    });
+
+    it("is NOT re-prepended on a later page (cursor > 0) — shown once, on the first page only", async () => {
+      m.selectQueue.push([LEAGUE]);
+      m.selectQueue.push([makeChampionRow()]); // champion lookup: pinned
+      setupExecute([makeWeightClassCountRow()], [makeRankRow({ rank: 52 })]);
+      m.selectQueue.push([]); // fights select
+
+      const result = await getRankingsPage("ufc", { cursor: "50" });
+      expect(result!.fighters).toHaveLength(1);
+      expect(result!.fighters[0]!.isChampion).toBe(false);
+      expect(result!.fighters[0]!.fighterId).toBe("fighter-1");
+    });
+
+    it("adds the exclude-champion clause and a +1 rank offset to the ranked query only when pinned", async () => {
+      m.selectQueue.push([LEAGUE]);
+      m.selectQueue.push([makeChampionRow()]); // champion lookup: pinned
+      setupExecute([makeWeightClassCountRow()], []);
+
+      await getRankingsPage("ufc", {});
+      const queryChunks = (m.execute.mock.calls[1]![0] as { queryChunks: unknown[] }).queryChunks;
+      expect(sqlText(queryChunks)).toMatch(/and fighter_id != /);
+      const chunks = flattenChunks(queryChunks);
+      expect(chunks).toContain("champ-1");
+      expect(chunks).toContain(1); // championOffset
+    });
+
+    it("omits the exclude-champion clause when the division is vacant (the required no-op)", async () => {
+      m.selectQueue.push([LEAGUE]);
+      m.selectQueue.push([]); // champion lookup: vacant
+      setupExecute([makeWeightClassCountRow()], []);
+
+      await getRankingsPage("ufc", {});
+      const queryChunks = (m.execute.mock.calls[1]![0] as { queryChunks: unknown[] }).queryChunks;
+      expect(sqlText(queryChunks)).not.toMatch(/and fighter_id != /);
+    });
   });
 });
 
@@ -405,7 +507,8 @@ describe("getFighterRatingSummary", () => {
 
   it("returns a real overall and weight-class rank when eligible", async () => {
     m.executeQueue.push([makeSummaryRow({ overall_ahead: 9, weight_class_ahead: 2 })]);
-    m.selectQueue.push([]);
+    m.selectQueue.push([]); // history
+    m.selectQueue.push([]); // champion lookup: not champion
     const result = await getFighterRatingSummary("league-1", "fighter-1");
     expect(result!.overallRank).toBe(10);
     expect(result!.weightClassRank).toBe(3);
@@ -413,7 +516,8 @@ describe("getFighterRatingSummary", () => {
 
   it("returns null ranks (not currently ranked) when the fighter fails the eligibility gate", async () => {
     m.executeQueue.push([makeSummaryRow({ eligible: false, overall_ahead: 9 })]);
-    m.selectQueue.push([]);
+    m.selectQueue.push([]); // history
+    m.selectQueue.push([]); // champion lookup: not champion
     const result = await getFighterRatingSummary("league-1", "fighter-1");
     expect(result!.overallRank).toBeNull();
     expect(result!.weightClassRank).toBeNull();
@@ -423,7 +527,8 @@ describe("getFighterRatingSummary", () => {
     m.executeQueue.push([
       makeSummaryRow({ rating: "1620.5", overall_ahead: "4", weight_class_ahead: "1" }),
     ]);
-    m.selectQueue.push([]);
+    m.selectQueue.push([]); // history
+    m.selectQueue.push([]); // champion lookup: not champion
     const result = await getFighterRatingSummary("league-1", "fighter-1");
     expect(result!.rating).toBe(1620.5);
     expect(result!.overallRank).toBe(5);
@@ -437,8 +542,33 @@ describe("getFighterRatingSummary", () => {
       { ratedAt: new Date("2025-06-01"), rating: 1620 },
     ];
     m.selectQueue.push(history);
+    m.selectQueue.push([]); // champion lookup: not champion
     const result = await getFighterRatingSummary("league-1", "fighter-1");
     expect(result!.history).toEqual(history);
+  });
+
+  it("sets isChampion true when division_champions pins this fighter in their own weight class", async () => {
+    m.executeQueue.push([makeSummaryRow()]);
+    m.selectQueue.push([]); // history
+    m.selectQueue.push([{ fighterId: "fighter-1" }]); // champion lookup: is champion
+    const result = await getFighterRatingSummary("league-1", "fighter-1");
+    expect(result!.isChampion).toBe(true);
+  });
+
+  it("sets isChampion false when no division_champions row matches", async () => {
+    m.executeQueue.push([makeSummaryRow()]);
+    m.selectQueue.push([]); // history
+    m.selectQueue.push([]); // champion lookup: vacant/not this fighter
+    const result = await getFighterRatingSummary("league-1", "fighter-1");
+    expect(result!.isChampion).toBe(false);
+  });
+
+  it("skips the champion lookup entirely when weight_class is null", async () => {
+    m.executeQueue.push([makeSummaryRow({ weight_class: null })]);
+    m.selectQueue.push([]); // history only — no champion lookup select is issued
+    const result = await getFighterRatingSummary("league-1", "fighter-1");
+    expect(result!.isChampion).toBe(false);
+    expect(m.selectQueue).toHaveLength(0);
   });
 
   it("includes MIN_RATED_FIGHTS and ACTIVITY_WINDOW_DAYS as real query parameters", async () => {

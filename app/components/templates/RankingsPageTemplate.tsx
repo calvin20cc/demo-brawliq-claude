@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { Crown } from "lucide-react";
 import Link from "next/link";
 
 import { FighterCard } from "@/app/components/composite/FighterCard";
@@ -38,9 +39,17 @@ export function RankingsPageTemplate({
         <ol role="list" className="flex flex-col gap-2">
           {fighters.map((fighter) => (
             <li key={fighter.fighterId} className="flex items-center gap-3">
-              <span className="text-text-muted w-10 shrink-0 text-right font-mono text-body-sm tabular-nums">
-                <span className="sr-only">Rank </span>
-                {fighter.rank}
+              <span className="w-10 shrink-0 text-right font-mono text-body-sm tabular-nums">
+                {fighter.isChampion ? (
+                  <span className="text-brand-gold font-bold" aria-hidden="true">
+                    C
+                  </span>
+                ) : (
+                  <span className="text-text-muted">
+                    <span className="sr-only">Rank </span>
+                    {fighter.rank}
+                  </span>
+                )}
               </span>
               <FighterCard
                 name={fighter.fullName}
@@ -50,6 +59,14 @@ export function RankingsPageTemplate({
                 keyStat={{ label: "Rating", value: Math.round(fighter.rating) }}
                 className="flex-1"
               />
+              {/* Decision 4/Task 9: never color alone — the "C" above is aria-hidden; this is
+                  the one thing a screen reader announces for this row, icon AND word together. */}
+              {fighter.isChampion && (
+                <span className="border-brand-gold text-brand-gold inline-flex shrink-0 items-center gap-1 rounded border px-2 py-0.5 font-mono text-xs">
+                  <Crown aria-hidden="true" className="h-3.5 w-3.5" />
+                  Champion
+                </span>
+              )}
             </li>
           ))}
         </ol>

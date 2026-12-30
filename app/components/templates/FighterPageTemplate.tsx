@@ -1,3 +1,5 @@
+import { Crown } from "lucide-react";
+
 import { FighterAvatar, FighterAvatarSkeleton } from "@/app/components/atomic/FighterAvatar";
 import { RatingSparkline, RatingSparklineSkeleton } from "@/app/components/atomic/RatingSparkline";
 import { StatGrid, StatGridSkeleton } from "@/app/components/atomic/StatGrid";
@@ -22,6 +24,7 @@ function Hero({
   draws,
   league,
   fighterSlug,
+  isChampion,
 }: {
   fighterId: string;
   fullName: string;
@@ -31,6 +34,7 @@ function Hero({
   draws: number;
   league: string;
   fighterSlug: string;
+  isChampion: boolean;
 }) {
   return (
     <section
@@ -41,7 +45,17 @@ function Hero({
           FighterAvatar renders initials fallback until ingest populates it. */}
       <FighterAvatar name={fullName} size={56} />
       <div className="min-w-0 flex-1">
-        <h1 className="font-display text-h2 text-text truncate">{fullName}</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="font-display text-h2 text-text truncate">{fullName}</h1>
+          {/* Same treatment as the rankings page (Decision 4/Task 9): icon AND word
+              together, never color alone. */}
+          {isChampion && (
+            <span className="border-brand-gold text-brand-gold inline-flex shrink-0 items-center gap-1 rounded border px-2 py-0.5 font-mono text-xs">
+              <Crown aria-hidden="true" className="h-3.5 w-3.5" />
+              Champion
+            </span>
+          )}
+        </div>
         {nickname && (
           <p className="text-text-muted text-body-sm italic">&ldquo;{nickname}&rdquo;</p>
         )}
@@ -226,6 +240,7 @@ export function FighterPageTemplate({ data, league, className }: FighterPageTemp
         draws={record.draws}
         league={league}
         fighterSlug={fighter.slug}
+        isChampion={data.rating?.isChampion ?? false}
       />
       <RatingSection rating={data.rating} />
       <CareerStatsSection stats={careerStats} fightCount={completedFightCount} />
