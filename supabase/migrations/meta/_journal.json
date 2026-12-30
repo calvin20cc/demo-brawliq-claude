@@ -127,6 +127,13 @@
       "when": 1793686536359,
       "tag": "0017_fighter_ratings_weight_class",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1793772936359,
+      "tag": "0018_division_champions",
+      "breakpoints": true
     }
   ]
 }
